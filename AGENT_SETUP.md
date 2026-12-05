@@ -2,6 +2,8 @@
 
 本指南供代用户安装与验收 `zhihu-search` 的 Agent 使用，核心原则是闭环验证且绝不泄露凭证。
 
+> **DeepSeek Harness (DSH) 用户**：本仓库不再提供 DSH 插件，请引导用户前往 [`@klarkxy/dsh-zhihu`](https://github.com/klarkxy/dsh-plugins/tree/main/plugins/dsh-zhihu)（详见 [`setup/dsh.md`](setup/dsh.md)）。
+
 ## 安全边界（不可违反）
 
 - 禁止让用户在聊天中粘贴任何密钥；Access Secret 仅由用户在本地终端通过 `uvx zhihu-search --save-token "<secret>"` 写入。
@@ -12,4 +14,13 @@
 
 1. **检查环境与凭证**：`uvx --version`、`npx --version`、`uvx zhihu-search --check-token`（离线不扣额度；`--probe` 会消耗 1 次 `hot_list` 额度，仅在需要连通性验证时执行一次）。
 2. **默认安装 Skill**：执行 `uvx zhihu-search install-skill`（或按需加 `--agent <name>` / `--project`），重载客户端后用真实中文社区研究问题验证能返回来源链接。
-3. **仅在高频场景配置 MCP**：使用 `uvx zhihu-search serve --tools compact`；各客户端配置见 [`setup/README.md`](setup/README.md)。
+3. **仅在高频场景配置 MCP**：使用 `uvx zhihu-search serve --tools compact`（按需可选能力档位：`compact`、`knowledge`、`user`、`questions`、`creator`、`office`、`full`）；各客户端配置见 [`setup/README.md`](setup/README.md)。
+
+## 错误目录与排障
+
+| 错误 / 现象 | 原因 | 可执行修复 |
+| --- | --- | --- |
+| `TokenInvalid`（401） | Access Secret 过期或无效 | 请用户在本地终端重新运行 `uvx zhihu-search --save-token "<新密钥>"` 并执行 `--check-token` |
+| `RateLimited`（30001 / 429）或 `Code=30002` | 触发限流、接口额度不足或未开通权限 | 检查每日额度并在稍后重试；确认开放平台应用已开通对应接口权限 |
+| OAuth 授权或换票失败 | 缺少或过期的 `ZHIHU_OAUTH_TOKEN` | 仅在本地 CLI/Python 侧通过 `oauth-url` / `oauth-token` 重新授权并写入服务端环境变量 |
+| PDF / PPT 异步任务超时 | 解析或生成仍在后台执行 | 按任务 ID 轮询状态接口直至完成；更多排障细节见 [`setup/README.md`](setup/README.md) |
