@@ -7,7 +7,7 @@
 ## 核心特性
 
 - **Skill 优先（按需调用，无常驻进程）**：提供标准 `skills/zhihu-search/`，自动按需选择搜索、直答或热榜，已有匹配 MCP 工具时直接复用不重复查询。
-- **轻量 MCP Server**：默认 `compact` 模式仅暴露 3 个核心工具与会话内展开开关，避免上下文膨胀；按需可切换 `--tools` 能力档位：`compact`、`knowledge`、`user`、`questions`、`creator`、`office`、`full`。
+- **轻量 MCP Server**：默认 `compact` 模式仅暴露 3 个核心工具与会话内展开开关，避免上下文膨胀；按需可切换 `--tools` 能力档位：`compact`、`knowledge`、`user`、`questions`、`creator`、`office`、`full` 与独立发布档位 `sync`（`full` 不含 `sync_*`，`other` 亦不展开同步工具）。
 - **完整 CLI & Python 接口**：支持本地安全保存 Access Secret、离线检查配置（`--check-token`）与端到端连通探测（`--probe`）。
 - **本地额度与安全边界**：Access Secret 仅存本机凭证文件或环境变量；本地文件上传与 OAuth 换票仅限 CLI/Python，不通过 MCP 暴露。
 
@@ -44,7 +44,7 @@ command: uvx
 args:    zhihu-search serve --tools compact
 ```
 
-可选 `--tools` 能力档位：`compact`（默认）、`knowledge`、`user`、`questions`、`creator`、`office`、`full`。
+可选 `--tools` 能力档位：`compact`（默认）、`knowledge`、`user`、`questions`、`creator`、`office`、`full`，以及独立的 `sync` 发布档位（`full` 与 `other` 均不包含 `sync_*` 工具，完整档位说明见 [`setup/README.md`](setup/README.md)）。
 
 各客户端详细安装与验收指南见 [`setup/README.md`](setup/README.md)（面向代为配置的 Agent 见 [`AGENT_SETUP.md`](AGENT_SETUP.md)）。完整接口覆盖列表见 [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md)。
 
