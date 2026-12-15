@@ -183,6 +183,45 @@ def test_tool_endpoint_accepts_bearer_token() -> None:
     assert "RAG 评测" in payload["content"]
 
 
+def test_search_route_passes_sort_arguments() -> None:
+    """/search 把排序参数透传给 run_search。"""
+    client = _client(api_key=None)
+    run_search = AsyncMock(
+        return_value=CommandResult(success=True, data={"Items": []})
+    )
+    with (
+        patch.object(openwebui, "_get_client", return_value=object()),
+        patch("zhihu_search.openwebui.commands.run_search", new=run_search),
+    ):
+        response = client.post(
+            "/search",
+            json={
+                "query": "RAG",
+                "scope": "zhihu",
+                "sort_field": "EditTime",
+                "sort_order": "none",
+                "sort_min": 1697408000,
+            },
+        )
+
+    assert response.status_code == 200
+    kwargs = run_search.await_args.kwargs
+    assert kwargs["sort_field"] == "EditTime"
+    assert kwargs["sort_order"] == "none"
+    assert kwargs["sort_min"] == 1697408000
+    assert kwargs["sort_max"] is None
+
+
+def test_search_route_rejects_negative_sort_bound() -> None:
+    """负数排序边界在 schema 层被拒绝。"""
+    client = _client(api_key=None)
+    response = client.post(
+        "/search",
+        json={"query": "RAG", "sort_field": "VoteUpCount", "sort_min": -1},
+    )
+    assert response.status_code == 422
+
+
 def test_tool_endpoint_can_run_without_auth() -> None:
     """未配置 api_key 时，适合本机私有网络调试。"""
     client = _client(api_key=None)

@@ -18,22 +18,29 @@ describes what each tool does and how to call it. Full per-tool parameters are i
 
 | Profile | Tools |
 |---|---|
-| `compact` (default) | `search`, `ask`, `trending`, `other` |
-| `knowledge` | `knowledge_bases`, `knowledge_items`, `knowledge_search` |
-| `user` | `user_contents`, `user_followees`, `user_collections`, `user_favlists`, `favlist_contents` |
-| `questions` | `question_recommendations`, `question_answers` |
-| `creator` | `user_content_detail`, `user_content_comments`, `creator_account_stats`, `creator_content_stats` |
-| `office` | `pdf_create`, `pdf_status`, `ppt_create`, `ppt_status` |
-| `sync` | `sync_save`, `sync_list`, `sync_get`, `sync_prepare`, `sync_preview`, `sync_publish`, `sync_upload_image` |
-| `full` | all of the above except `sync`, plus `quota`, `research`, `research_render` |
+| `search` (default) | `search`, `ask`, `trending` |
+| `research` | the `search` profile plus `research`, `research_render` |
+| `compact` | the `search` profile plus `other` |
+| `knowledge` | `compact` plus `knowledge_bases`, `knowledge_items`, `knowledge_search` |
+| `user` | `compact` plus `user_contents`, `user_followees`, `user_collections`, `user_favlists`, `favlist_contents` |
+| `questions` | `compact` plus `question_recommendations`, `question_answers` |
+| `creator` | `compact` plus `user_content_detail`, `user_content_comments`, `creator_account_stats`, `creator_content_stats` |
+| `office` | `compact` plus `pdf_create`, `pdf_status`, `ppt_create`, `ppt_status` |
+| `sync` | `compact` plus `sync_save`, `sync_list`, `sync_get`, `sync_prepare`, `sync_preview`, `sync_publish`, `sync_upload_image` |
+| `full` | all of the above except `sync`, plus `quota` |
 
-`research` and `research_render` are absent from `compact`. `other(action="enable")` or
-`--tools compact,research,research_render` reveals them. `research_render` does not take a
+`research` and `research_render` are absent from the default `search` profile. Start with
+`--tools research` to list them, or use a profile containing `other` and call
+`other(action="enable")`. `research_render` does not take a
 local path; the CLI `research-render` writes files.
 
 In `compact`, `other(action="enable")` registers the remaining tools for the current
-session; hosts that cache the catalog need a refresh to see them. A selection made only
-of explicit tool names is a strict allowlist and `other` cannot extend it. Local uploads
+session; hosts that cache the catalog need a refresh to see them. The `search` and
+`research` profiles do not include `other`. A selection made only
+of explicit tool names is a strict allowlist and `other` cannot extend it. `search` and
+`research` are both profile names and tool names; they always parse as profiles, which
+already contain the eponymous tools, so a strict allowlist of only the `search` tool
+cannot be written and is not offered. Local uploads
 (`knowledge-upload`, `pdf-upload`) and OAuth helpers exist only in the CLI. `sync` is opt-in and
 is not included in `compact` or revealed by `other`. MCP tools do not
 accept local paths, Access Secrets, OAuth app keys, OAuth tokens, or publisher app secrets as arguments.
@@ -57,7 +64,7 @@ Publisher credentials are `ZHIHU_OPENAPI_APP_KEY` and `ZHIHU_OPENAPI_APP_SECRET`
 
 | Tool (CLI / MCP) | What it does | Key limits |
 |---|---|---|
-| `search` | Zhihu or web search | query 2–100 chars; `--count` ≤10 zhihu, ≤20 web; no pagination |
+| `search` | Zhihu or web search | query 2–100 chars; `--count` ≤10 zhihu, ≤20 web; no pagination; Zhihu-only `--sort-field`/`--sort-order`/`--sort-min`/`--sort-max` |
 | `ask` | Zhihu Zhida AI-generated answer | `--model fast\|thinking\|agent` |
 | `trending` | Zhihu hot list | `--limit` ≤30 |
 | `quota` | Official quota per API group | free; does not consume business quota |

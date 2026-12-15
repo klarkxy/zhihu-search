@@ -25,7 +25,7 @@ uvx zhihu-search install-skill
 
 ### 2. 保存知乎 Access Secret
 
-在[知乎开放平台个人中心](https://developer.zhihu.com/personal)创建 Access
+在[知乎开放平台个人中心](https://developer.zhihu.com/profile)创建 Access
 Secret，然后只在自己的终端执行：
 
 ```bash
@@ -67,21 +67,22 @@ uvx zhihu-search install-skill --project
 
 ```text
 command: uvx
-args:    zhihu-search serve --tools compact
+args:    zhihu-search serve
 ```
 
-`compact` 默认只展示三个核心工具和一个会话内开关：
+默认 `search` 档位只展示三个搜索工具：
 
 - `search`：知乎或全网搜索；
 - `ask`：知乎直答；
-- `trending`：知乎热榜；
-- `other`：在当前会话内展开、收起或复原低频工具。
+- `trending`：知乎热榜。
 
 按长期需要选择档位：
 
 | 档位 | 常驻可见的能力 |
 |---|---|
-| `compact`（默认） | `search`、`ask`、`trending`、`other` |
+| `search`（默认） | `search`、`ask`、`trending` |
+| `research` | search 加 `research`、`research_render` |
+| `compact` | search 加 `other`（在当前会话内展开、收起或复原低频工具的开关） |
 | `knowledge` | compact 加 3 个知识库工具 |
 | `user` | compact 加 5 个用户数据工具 |
 | `questions` | compact 加问题推荐和问题回答摘要 |
@@ -90,14 +91,26 @@ args:    zhihu-search serve --tools compact
 | `sync` | compact 加 7 个同步工具：保存/读取草稿、校验、预览、确认后发布、上传图片 |
 | `full` | 22 个上游业务/账号工具、2 个本地研究工具，加 `other`，共 25 个。不含 `sync` |
 
+3.x 及更早版本的默认档位是 `compact`。从 3.x 升级、想保留旧行为的用户，显式写
+`--tools compact` 即可。
+
 档位和工具名可以用逗号组合，例如 `knowledge,user` 或
 `compact,knowledge_search`。只写工具名时是严格 allowlist，例如
-`search,ask,pdf_status`。`ZHIHU_MCP_TOOLS` 可以设置默认值，命令行
-`--tools` 的优先级更高。
+`ask,trending,pdf_status`。`search` 和 `research` 同时是档位名和工具名，
+解析时一律按档位处理；档位本身包含同名工具，所以不会少给工具，但「严格
+只要 `search` 一个工具」没有对应写法，也不提供。`ZHIHU_MCP_TOOLS` 可以
+设置默认值，命令行 `--tools` 的优先级更高。
 
 `other` 的 `enable`、`disable`、`reset` 只影响当前 MCP 会话。使用档位时，
 它能管理全部 21 个低频工具；使用纯工具名 allowlist 时，它不能越过启动时的
-允许范围。`sync` 不在这 21 个里面，`other` 不会把它展开。
+允许范围。`search` 和 `research` 档位不含 `other`，要展开低频工具请选择
+`compact` 或更宽的档位。`sync` 不在这 21 个里面，`other` 不会把它展开。
+
+如果只需要搜索、热榜和直答，而且客户端支持远程 MCP，也可以直接接官方统一
+MCP：`https://developer.zhihu.com/api/mcp/v1`（Streamable HTTP，Header
+`Authorization: Bearer <Access Secret>`，提供 `zhihu_search`、`global_search`、
+`hot_list`、`zhida` 四个工具）。注意官方 MCP 没有本项目的免费额度预查和
+本地每日调用上限。
 
 客户端配置：
 
@@ -119,6 +132,7 @@ CLI 或 Python 执行。
 
 ```bash
 uvx zhihu-search search "RAG 评测方法" --count 5
+uvx zhihu-search search "RAG 评测方法" --sort-field VoteUpCount --sort-min 10
 uvx zhihu-search ask "什么是 ReAct Agent？" --model thinking
 uvx zhihu-search trending --limit 10
 uvx zhihu-search quota --api-id knowledge

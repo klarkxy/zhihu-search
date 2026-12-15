@@ -35,7 +35,7 @@ uvx zhihu-search --check-token
 
 找不到 `uvx` 时，引导用户安装 [uv](https://docs.astral.sh/uv/)；找不到 `npx`
 时安装 [Node.js](https://nodejs.org/)。凭证缺失时，
-让用户打开[知乎开放平台个人中心](https://developer.zhihu.com/personal)，并只在
+让用户打开[知乎开放平台个人中心](https://developer.zhihu.com/profile)，并只在
 自己的终端执行：
 
 ```bash
@@ -80,12 +80,14 @@ uvx zhihu-search install-skill
 
 ```text
 command: uvx
-args:    zhihu-search serve --tools compact
+args:    zhihu-search serve
 ```
 
 | 档位 | 行为 |
 |---|---|
-| `compact` | `search`、`ask`、`trending`、`other` |
+| `search`（默认） | `search`、`ask`、`trending` |
+| `research` | search 加 `research`、`research_render` |
+| `compact` | search 加 `other` |
 | `knowledge` | compact 加 3 个知识库工具 |
 | `user` | compact 加 5 个用户数据工具 |
 | `questions` | compact 加问题推荐和问题回答摘要 |
@@ -93,8 +95,13 @@ args:    zhihu-search serve --tools compact
 | `office` | compact 加 4 个 PDF/PPT 工具 |
 | `full` | 22 个上游业务/账号工具、2 个本地研究工具，加 `other`，共 25 个 |
 
-档位和工具名可用逗号组合；只写工具名时是严格 allowlist。`other` 只能在当前
-会话和启动允许范围内执行 `enable`、`disable`、`reset`。
+从 3.x 升级、想保留旧默认行为的用户改用 `--tools compact`。
+
+档位和工具名可用逗号组合；只写工具名时是严格 allowlist。`search` 和
+`research` 同时是档位名和工具名，解析时一律按档位处理（档位包含同名
+工具）。`other` 只能在当前
+会话和启动允许范围内执行 `enable`、`disable`、`reset`；`search` 和
+`research` 档位不含 `other`。
 `ZHIHU_MCP_TOOLS` 可以设置默认值，但 `--tools` 优先。
 
 按客户端读取具体配置：
@@ -115,8 +122,9 @@ args:    zhihu-search serve --tools compact
 5. 新建或重新打开客户端任务，让工具目录重新加载。
 6. 用一条真实资料查询确认 `search` 成功并返回链接。
 
-工具数量应为：compact 4 个、knowledge 7 个、office 8 个、user 9 个、
-questions 6 个、creator 8 个、full 25 个。`sync` 是另外 11 个
+工具数量应为：search 3 个、research 5 个、compact 4 个、knowledge 7 个、
+office 8 个、user 9 个、questions 6 个、creator 8 个、full 25 个。
+`sync` 是另外 11 个
 （4 个核心加 7 个同步工具），不改变上面的数量。不要擅自结束用户的客户端进程。
 
 ## 发布到知乎

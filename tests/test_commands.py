@@ -151,6 +151,99 @@ async def test_run_search_handles_generic_exception():
     assert "网络断开" in (result.error or "")
 
 
+@pytest.mark.asyncio
+async def test_run_search_zhihu_compiles_sort_by():
+    """站内搜索排序参数组装成 SortBy 发给上游。"""
+    with respx.mock(assert_all_called=True) as router:
+        route = router.get(f"{BASE_URL}/api/v1/content/zhihu_search").mock(
+            return_value=httpx.Response(200, json=_envelope(data={"Items": []}))
+        )
+        async with ZhihuRestClient(SECRET) as client:
+            result = await commands.run_search(
+                query="RAG",
+                scope="zhihu",
+                count=5,
+                sort_field="EditTime",
+                sort_order="none",
+                sort_min=1697408000,
+                client=client,
+            )
+
+    assert result.success is True
+    assert (
+        route.calls.last.request.url.params["SortBy"]
+        == "EditTime:none:(1697408000,)"
+    )
+
+
+@pytest.mark.asyncio
+async def test_run_search_without_sort_field_sends_no_sort_by():
+    with respx.mock(assert_all_called=True) as router:
+        route = router.get(f"{BASE_URL}/api/v1/content/zhihu_search").mock(
+            return_value=httpx.Response(200, json=_envelope(data={"Items": []}))
+        )
+        async with ZhihuRestClient(SECRET) as client:
+            result = await commands.run_search(query="RAG", client=client)
+
+    assert result.success is True
+    assert "SortBy" not in route.calls.last.request.url.params
+
+
+@pytest.mark.asyncio
+async def test_run_search_web_scope_rejects_sort_field():
+    """scope='web' 传 sort_field 返回错误，且不发任何请求。"""
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(f"{BASE_URL}/api/v1/content/global_search").mock(
+            return_value=httpx.Response(200, json=_envelope(data={"Items": []}))
+        )
+        async with ZhihuRestClient(SECRET) as client:
+            result = await commands.run_search(
+                query="AI",
+                scope="web",
+                sort_field="VoteUpCount",
+                client=client,
+            )
+
+    assert result.success is False
+    assert "scope='zhihu'" in (result.error or "")
+    assert not route.calls
+
+
+@pytest.mark.asyncio
+async def test_run_search_sort_bounds_require_sort_field():
+    """只传 sort_min/sort_max 不传 sort_field 时返回错误。"""
+    async with ZhihuRestClient(SECRET) as client:
+        result = await commands.run_search(
+            query="RAG", sort_min=10, client=client
+        )
+
+    assert result.success is False
+    assert "sort_field" in (result.error or "")
+
+
+@pytest.mark.asyncio
+async def test_run_search_invalid_sort_values_are_rejected():
+    """非法排序输入（方向、负边界、min>max）返回错误，不发请求。"""
+    async with ZhihuRestClient(SECRET) as client:
+        bad_order = await commands.run_search(
+            query="RAG", sort_field="VoteUpCount", sort_order="up", client=client
+        )
+        negative = await commands.run_search(
+            query="RAG", sort_field="VoteUpCount", sort_min=-1, client=client
+        )
+        inverted = await commands.run_search(
+            query="RAG",
+            sort_field="VoteUpCount",
+            sort_min=100,
+            sort_max=10,
+            client=client,
+        )
+
+    for result in (bad_order, negative, inverted):
+        assert result.success is False
+        assert "SortBy" in (result.error or "")
+
+
 # ---------------------------------------------------------------------------
 # run_ask
 # ---------------------------------------------------------------------------

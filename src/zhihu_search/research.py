@@ -21,7 +21,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from .upstream.base import InvalidArguments, McpError
-from .upstream.http_client import ApiResult
+from .upstream.http_client import ApiResult, compile_sort_by
 
 
 SCHEMA = "zhihu-search.evidence.v1"
@@ -356,7 +356,11 @@ async def execute(plan: ResearchPlan, client: Any) -> dict[str, Any]:
             "window_end_unix": plan.clock_unix if window_start is not None else None,
             "web_filter": plan.web_filter or None,
             "web_search_db": plan.web_search_db,
-            "zhihu_date_filter": False,
+            "zhihu_date_filter": (
+                plan.workflow == "recent"
+                and "zhihu" in plan.sources
+                and plan.window_days is not None
+            ),
             "ranking_is_time": False,
         },
         "calls": calls,
@@ -416,7 +420,16 @@ def format_evidence_packet(data: dict[str, Any] | None) -> str:
     lines.append(f"- 窗口天数：{dates.get('window_days')}")
     lines.append(f"- 全网 Filter：{dates.get('web_filter') or '无'}")
     lines.append(f"- 全网 SearchDB：{dates.get('web_search_db') or '无'}")
-    lines.append("- 知乎搜索没有日期参数。搜索排名不表示时间。")
+    if dates.get("zhihu_date_filter"):
+        lines.append(
+            "- 知乎搜索用 SortBy 按 EditTime（发布或更新时间）过滤窗口下限；"
+            "它不是事件时间，搜索排名也不表示时间。"
+        )
+    else:
+        lines.append(
+            "- 知乎搜索本次没有按日期过滤。EditTime 是发布或更新时间，"
+            "不是事件时间；搜索排名不表示时间。"
+        )
     chronology = data.get("chronology") if isinstance(data.get("chronology"), dict) else {}
     lines.append(f"- 说明：{chronology.get('note') or ''}")
     lines.extend(["", "### 调用", ""])
@@ -429,6 +442,8 @@ def format_evidence_packet(data: dict[str, Any] | None) -> str:
         )
         if call.get("filter"):
             lines.append(f"  - Filter：{call['filter']}")
+        if call.get("sort_by"):
+            lines.append(f"  - SortBy：{call['sort_by']}")
         if call.get("error"):
             lines.append(f"  - 错误：{call['error']}")
         if call.get("reason"):
@@ -553,6 +568,13 @@ def _search_jobs(plan: ResearchPlan) -> list[dict[str, Any]]:
             }
             if source == "zhihu":
                 job.update(endpoint="zhihu_search", filter="", search_db=None)
+                if plan.workflow == "recent" and plan.window_days is not None:
+                    # 与全网 publish_time>= 用同一个窗口起点；none 表示只过滤、
+                    # 保留上游原排序。EditTime 是发布或更新时间，不是事件时间。
+                    start = plan.clock_unix - plan.window_days * 86400
+                    job["sort_by"] = compile_sort_by(
+                        "EditTime", "none", min_value=start
+                    )
             elif source == "web":
                 job.update(
                     endpoint="global_search",
@@ -580,6 +602,7 @@ def _not_sent(job: dict[str, Any], reason: str) -> dict[str, Any]:
         "status": "not_sent",
         "filter": job.get("filter") or "",
         "search_db": job.get("search_db"),
+        "sort_by": job.get("sort_by"),
         "count": job.get("count"),
         "error": None,
         "reason": reason,
@@ -592,7 +615,11 @@ def _not_sent(job: dict[str, Any], reason: str) -> dict[str, Any]:
 async def _dispatch(client: Any, job: dict[str, Any]) -> dict[str, Any]:
     try:
         if job["endpoint"] == "zhihu_search":
-            result = await client.zhihu_search(query=job["query"], count=job["count"])
+            result = await client.zhihu_search(
+                query=job["query"],
+                count=job["count"],
+                sort_by=job.get("sort_by"),
+            )
         elif job["endpoint"] == "global_search":
             result = await client.global_search(
                 query=job["query"],
@@ -661,6 +688,7 @@ def _call(
         "status": status,
         "filter": job.get("filter") or "",
         "search_db": job.get("search_db"),
+        "sort_by": job.get("sort_by"),
         "count": job.get("count"),
         "error": error,
         "reason": None,
@@ -995,7 +1023,10 @@ def _describe_time(
                 if in_window
                 else "local_publish_or_update_outside_window"
             )
-            note = "知乎 EditTime 是发布或更新时间。站内请求没有 publish_time 参数，窗口只在本地比较。"
+            note = (
+                "知乎 EditTime 是发布或更新时间。站内请求已用 SortBy 按 EditTime"
+                "过滤窗口下限；它不是 publish_time 过滤，也不是事件时间。"
+            )
         elif edited is not None:
             in_window = inside(edited["unix"])
             bucket = (
@@ -1345,7 +1376,7 @@ def _fixed_limitations(workflow: str) -> list[str]:
         "recent": [
             "默认窗口是截至本次时钟的滚动 30 个 86400 秒，不是北京时间自然日。",
             "全网请求使用 SearchDB=realtime 和 publish_time 下界；这只约束检索，不能证明事件发生在窗口内。",
-            "知乎搜索没有日期参数。EditTime 是发布或更新时间，不是事件时间。",
+            "知乎搜索用 SortBy 按 EditTime（发布或更新时间）过滤窗口下限；它不是事件时间，搜索排名不代表时间。",
             "没有可用时间的条目不会进入已核对时间列表。",
         ],
     }

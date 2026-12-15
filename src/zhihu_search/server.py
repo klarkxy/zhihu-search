@@ -33,15 +33,19 @@ from .upstream.http_client import ZhihuRestClient
 
 
 MCP_INSTRUCTIONS = (
-    "Zhihu Open Platform tools: search (Zhihu site or web), ask (Zhida AI-generated "
-    "answers), and trending (current Zhihu hot list). Low-frequency tools for authorized "
-    "user data, questions, creator statistics, knowledge bases, and PDF/PPT tasks are "
-    "listed after other(action='enable'). "
-    "research returns an evidence packet; research_render checks a host-written structure and "
-    "builds a local report. Both are listed after other(action='enable'). "
-    "知乎开放平台工具：search 搜索知乎站内或全网，ask 调用知乎直答生成回答，trending 获取知乎热榜；"
-    "用户数据、问题、创作统计、知识库与 PDF/PPT 等低频工具通过 other(action='enable') 展开。"
-    "research 返回证据包，research_render 校验宿主写出的结构并生成本地报告，二者也通过 other(action='enable') 展开。"
+    "Zhihu Open Platform tools. The default set is search (Zhihu site or web), "
+    "ask (Zhida AI-generated answers), and trending (current Zhihu hot list). "
+    "Low-frequency tools for authorized user data, questions, creator statistics, "
+    "knowledge bases, PDF/PPT tasks, and the research workflow are not listed under "
+    "the default profile: they need a wider --tools profile at server startup, or, "
+    "when the other tool is available, other(action='enable') within the session. "
+    "research returns an evidence packet; research_render checks a host-written "
+    "structure and builds a local report. "
+    "知乎开放平台工具。默认工具集为 search 搜索知乎站内或全网、ask 调用知乎直答生成回答、"
+    "trending 获取知乎热榜。用户数据、问题、创作统计、知识库、PDF/PPT 与研究等低频工具"
+    "不在默认档位中：需要在启动服务时选择更宽的 --tools 档位，或者在 other 工具可用时"
+    "通过 other(action='enable') 按会话展开。"
+    "research 返回证据包，research_render 校验宿主写出的结构并生成本地报告。"
 )
 
 CORE_READ_ONLY_ANNOTATIONS = ToolAnnotations(
@@ -53,6 +57,8 @@ CORE_READ_ONLY_ANNOTATIONS = ToolAnnotations(
 SEARCH_TOOL_DESCRIPTION = (
     "搜索知乎站内或全网内容。scope='zhihu' 走知乎站内搜索（count 1-10）；"
     "scope='web' 走全网搜索（count 1-20），可选 filter 表达式，但 filter 不能限定 zhihu.com。"
+    "站内搜索可用 sort_field 配合 sort_order、sort_min、sort_max 按赞同数、评论数或时间"
+    "排序与过滤（sort_order 为 none 时只过滤）；scope='web' 不支持排序参数。"
     "返回标题、链接、作者、赞同数和摘要等结构化结果。"
 )
 
@@ -72,7 +78,8 @@ mcp = FastMCP("zhihu-search", instructions=MCP_INSTRUCTIONS)
 # 单例客户端；进程内只创建一次。
 _client: ZhihuRestClient | None = None
 
-CORE_MCP_TOOL_NAMES = frozenset({"search", "ask", "trending", "other"})
+SEARCH_MCP_TOOL_NAMES = frozenset({"search", "ask", "trending"})
+CORE_MCP_TOOL_NAMES = frozenset(SEARCH_MCP_TOOL_NAMES | {"other"})
 USER_MCP_TOOL_NAMES = frozenset(
     {
         "user_contents",
@@ -136,6 +143,11 @@ SYNC_MCP_TOOL_NAMES = frozenset(
 ALL_MCP_TOOL_NAMES = CORE_MCP_TOOL_NAMES | OPTIONAL_MCP_TOOL_NAMES
 KNOWN_MCP_TOOL_NAMES = ALL_MCP_TOOL_NAMES | SYNC_MCP_TOOL_NAMES
 MCP_TOOL_PROFILES = {
+    # ``search`` 既是档位名也是工具名；解析时一律按档位展开。
+    # 档位包含同名工具本身，因此不会遮蔽任何工具。
+    "search": SEARCH_MCP_TOOL_NAMES,
+    # ``research`` 同理：档位 = 搜索三件套 + 两个研究工具。
+    "research": SEARCH_MCP_TOOL_NAMES | RESEARCH_MCP_TOOL_NAMES,
     "compact": CORE_MCP_TOOL_NAMES,
     "knowledge": CORE_MCP_TOOL_NAMES | KNOWLEDGE_MCP_TOOL_NAMES,
     "user": CORE_MCP_TOOL_NAMES | USER_MCP_TOOL_NAMES,
@@ -157,7 +169,7 @@ def _effective_mcp_tool_selection(selection: str | None) -> str:
     return (
         selection
         if selection is not None
-        else os.environ.get("ZHIHU_MCP_TOOLS", "compact")
+        else os.environ.get("ZHIHU_MCP_TOOLS", "search")
     )
 
 
@@ -197,9 +209,9 @@ def _parse_mcp_tool_selection(value: str) -> tuple[frozenset[str], bool]:
 def resolve_mcp_tool_names(selection: str | None = None) -> frozenset[str]:
     """Resolve profile names, tool names, or any comma-separated mix of both.
 
-    An explicit CLI selection wins over ``ZHIHU_MCP_TOOLS``. The compact
-    profile is the safe default because it keeps MCP discovery small while the
-    ``other`` tool can reveal low-frequency operations per session.
+    An explicit CLI selection wins over ``ZHIHU_MCP_TOOLS``. The search
+    profile is the safe default because it keeps MCP discovery down to the
+    three read-only search tools.
     """
     return _parse_mcp_tool_selection(_effective_mcp_tool_selection(selection))[0]
 
@@ -291,6 +303,39 @@ async def search(
         Field(description="全网搜索筛选表达式；站内搜索忽略。"),
     ] = "",
     search_db: Literal["all", "realtime", "static"] = "all",
+    sort_field: Annotated[
+        Literal["CommentCount", "VoteUpCount", "EditTime", "CreateTime"] | None,
+        Field(
+            description=(
+                "知乎站内搜索排序字段：CommentCount 评论数、VoteUpCount 赞同数、"
+                "EditTime 发布时间、CreateTime 创建时间。仅 scope='zhihu' 生效。"
+            )
+        ),
+    ] = None,
+    sort_order: Annotated[
+        Literal["asc", "desc", "none"],
+        Field(description="排序方向：asc 升序、desc 降序、none 只过滤并保留原排序。"),
+    ] = "desc",
+    sort_min: Annotated[
+        int | None,
+        Field(
+            ge=0,
+            description=(
+                "排序字段的过滤下界（含）；时间字段用秒级 Unix 时间戳。"
+                "必须配合 sort_field 使用。"
+            ),
+        ),
+    ] = None,
+    sort_max: Annotated[
+        int | None,
+        Field(
+            ge=0,
+            description=(
+                "排序字段的过滤上界（含）；时间字段用秒级 Unix 时间戳。"
+                "必须配合 sort_field 使用。"
+            ),
+        ),
+    ] = None,
 ) -> ToolResult:
     """搜索知乎内容。
 
@@ -301,6 +346,10 @@ async def search(
         filter: 高级筛选表达式，仅 scope='web' 生效，例如
             ``host=="example.com" AND publish_time>=1778494631``。
         search_db: 全网搜索索引范围（all / realtime / static）。
+        sort_field: 站内搜索排序字段（区分大小写）。
+        sort_order: 排序方向；none 表示只按范围过滤、保留原排序。
+        sort_min: 过滤下界（含），须配合 sort_field。
+        sort_max: 过滤上界（含），须配合 sort_field。
     """
     try:
         client = _get_client()
@@ -308,6 +357,8 @@ async def search(
         return _err(str(e))
     result = await commands.run_search(
         query=query, scope=scope, count=count, filter=filter, search_db=search_db,
+        sort_field=sort_field, sort_order=sort_order,
+        sort_min=sort_min, sort_max=sort_max,
         client=client,
     )
     if not result.success:
@@ -1170,7 +1221,7 @@ async def other(
 from .sync.mcp import register as _register_sync_tools
 
 _register_sync_tools(mcp)
-configure_mcp_tools("compact")
+configure_mcp_tools("search")
 
 
 def main(tool_selection: str | None = None) -> None:

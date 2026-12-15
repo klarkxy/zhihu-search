@@ -16,7 +16,7 @@
   "description": "知乎开放平台 MCP",
   "transport": "stdio",
   "command": "uvx",
-  "args": ["zhihu-search", "serve", "--tools", "compact"],
+  "args": ["zhihu-search", "serve"],
   "env": {},
   "autoStart": true,
   "autoReconnect": true
@@ -24,7 +24,8 @@
 ```
 
 保留数组中的其他 connector，不要把 Access Secret 或 OAuth token 写进配置。
-`compact` 是默认档位；知识库选 `knowledge`，用户数据选 `user`，问题发现选
+默认 `search` 档位只有 3 个搜索工具；需要在会话内展开低频工具选
+`compact`，知识库选 `knowledge`，用户数据选 `user`，问题发现选
 `questions`，创作能力选 `creator`，PDF/PPT 选 `office`，全部 25 个 MCP
 工具选 `full`。确认后发布到知乎用 `sync`，它不会进入 `compact`，`other`
 也不会展开它。详细语义见

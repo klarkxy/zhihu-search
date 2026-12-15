@@ -23,7 +23,7 @@ npx --version
 找不到 `uvx` 时，按 [uv 官方说明](https://docs.astral.sh/uv/getting-started/installation/)
 安装；找不到 `npx` 时，安装 [Node.js](https://nodejs.org/)。完成后重新打开终端。
 
-在[知乎开放平台个人中心](https://developer.zhihu.com/personal)创建 Access
+在[知乎开放平台个人中心](https://developer.zhihu.com/profile)创建 Access
 Secret，并只在自己的终端保存：
 
 ```bash
@@ -76,12 +76,14 @@ dsh plugin --profile web add @klarkxy/dsh-zhihu
 只有高频、持续使用，并接受客户端进程生命周期时才配置 MCP。服务端入口是：
 
 ```bash
-uvx zhihu-search serve --tools compact
+uvx zhihu-search serve
 ```
 
 | 档位 | 常驻工具 |
 |---|---|
-| `compact` | `search`、`ask`、`trending`、`other` |
+| `search`（默认） | `search`、`ask`、`trending` |
+| `research` | search 加 `research`、`research_render` |
+| `compact` | search 加 `other` |
 | `knowledge` | compact 加 3 个知识库工具 |
 | `user` | compact 加 5 个用户数据工具 |
 | `questions` | compact 加问题推荐和问题回答摘要 |
@@ -90,9 +92,12 @@ uvx zhihu-search serve --tools compact
 | `sync` | compact 加 7 个同步工具；确认预览后才能发布 |
 | `full` | 22 个上游业务/账号工具、2 个本地研究工具，加 `other`，共 25 个。不含 `sync` |
 
-`other` 可以在当前会话中展开、收起或复原 21 个低频工具。档位和工具名可用
+`other` 可以在当前会话中展开、收起或复原 21 个低频工具；`search` 和
+`research` 档位不含它。3.x 及更早版本的默认档位是 `compact`，想保留旧行为的
+升级用户显式写 `--tools compact` 即可。档位和工具名可用
 逗号组合，例如 `knowledge,user` 或 `compact,knowledge_search`；只写工具名
-时则是严格 allowlist。`ZHIHU_MCP_TOOLS` 可设置默认值，命令行 `--tools`
+时则是严格 allowlist（`search` 和 `research` 例外，它们同时是档位名，
+解析时按档位处理）。`ZHIHU_MCP_TOOLS` 可设置默认值，命令行 `--tools`
 优先。
 
 建有知乎知识库、需要私有文档检索始终可见时选 `knowledge`，否则模型可能因

@@ -40,8 +40,8 @@ class FakeClient:
         self.fail = fail
         self.calls = []
 
-    async def zhihu_search(self, query, count=10):
-        self.calls.append(("zhihu", query, count))
+    async def zhihu_search(self, query, count=10, sort_by=None):
+        self.calls.append(("zhihu", query, count, sort_by))
         if self.fail == "zhihu":
             raise CallBlocked("免费额度不足，未发送业务请求。")
         return ApiResult({"Items": self.zhihu, "HasMore": False}, {})
@@ -303,6 +303,58 @@ async def test_recent_sorts_by_upstream_time_and_drops_undated_from_the_window()
     assert "最后编辑" in packet["evidence"][0]["time"]["bucket_note"]
     assert packet["dates"]["ranking_is_time"] is False
     assert packet["dates"]["zhihu_date_filter"] is False
+
+
+@pytest.mark.asyncio
+async def test_recent_zhihu_search_uses_edit_time_sort_window():
+    """recent 的知乎搜索用 SortBy=EditTime:none 过滤窗口下限，与全网同一个起点。"""
+    client = FakeClient(
+        zhihu=[{
+            "Title": "近期讨论",
+            "Url": "https://www.zhihu.com/question/42",
+            "ContentText": "最近的讨论",
+            "EditTime": 1699000000,
+        }],
+    )
+    packet = await _collect(
+        client,
+        workflow="recent",
+        question="减肥药近期进展",
+        sources=["zhihu"],
+        as_of=1700000000,
+        window_days=30,
+    )
+    zhihu_call = next(call for call in client.calls if call[0] == "zhihu")
+    assert zhihu_call[3] == "EditTime:none:(1697408000,)"
+    assert packet["dates"]["zhihu_date_filter"] is True
+    sent = next(call for call in packet["calls"] if call["endpoint"] == "zhihu_search")
+    assert sent["sort_by"] == "EditTime:none:(1697408000,)"
+    text = research.format_evidence_packet(packet)
+    assert "SortBy：EditTime:none:(1697408000,)" in text
+    assert "没有日期参数" not in text
+
+
+@pytest.mark.asyncio
+async def test_deep_zhihu_search_sends_no_sort_by():
+    """deep/observe 的知乎搜索不带 SortBy。"""
+    client = FakeClient(zhihu=[{
+        "Title": "一条",
+        "Url": "https://www.zhihu.com/question/42",
+        "ContentText": "内容",
+    }])
+    packet = await _collect(
+        client,
+        workflow="deep",
+        question=QUESTION,
+        sources=["zhihu"],
+        follow_questions=False,
+        as_of=1700000000,
+    )
+    zhihu_call = next(call for call in client.calls if call[0] == "zhihu")
+    assert zhihu_call[3] is None
+    assert packet["dates"]["zhihu_date_filter"] is False
+    sent = next(call for call in packet["calls"] if call["endpoint"] == "zhihu_search")
+    assert sent["sort_by"] is None
 
 
 @pytest.mark.asyncio
@@ -802,8 +854,8 @@ async def test_answer_summary_survives_url_dedup_and_unsupported_links_are_named
 async def test_missing_items_is_not_an_empty_result():
     client = FakeClient()
 
-    async def zhihu_search(query, count=10):
-        client.calls.append(("zhihu", query, count))
+    async def zhihu_search(query, count=10, sort_by=None):
+        client.calls.append(("zhihu", query, count, sort_by))
         return ApiResult({"HasMore": False}, {})
 
     client.zhihu_search = zhihu_search

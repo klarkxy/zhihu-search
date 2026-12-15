@@ -33,7 +33,7 @@ class TokenInvalid(McpError):
 
     def __init__(self) -> None:
         super().__init__(
-            "Token 已过期或无效。请到 https://developer.zhihu.com/personal "
+            "Token 已过期或无效。请到 https://developer.zhihu.com/profile "
             "重新创建并保存新的 Access Secret。"
         )
 

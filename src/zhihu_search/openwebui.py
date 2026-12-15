@@ -89,6 +89,24 @@ class SearchRequest(ToolRequest):
         "all",
         description="全网搜索索引范围，仅 scope=web 生效。",
     )
+    sort_field: Literal["CommentCount", "VoteUpCount", "EditTime", "CreateTime"] | None = Field(
+        None,
+        description="知乎站内搜索排序字段（区分大小写），仅 scope=zhihu 生效。",
+    )
+    sort_order: Literal["asc", "desc", "none"] = Field(
+        "desc",
+        description="排序方向；none 表示只按范围过滤、保留原排序。",
+    )
+    sort_min: int | None = Field(
+        None,
+        ge=0,
+        description="排序字段过滤下界（含）；时间字段用秒级 Unix 时间戳。须配合 sort_field。",
+    )
+    sort_max: int | None = Field(
+        None,
+        ge=0,
+        description="排序字段过滤上界（含）；时间字段用秒级 Unix 时间戳。须配合 sort_field。",
+    )
 
 
 class ResearchRequest(ToolRequest):
@@ -514,6 +532,10 @@ def create_app(api_key: str | None = None) -> FastAPI:
             count=min(request.count, 10) if request.scope == "zhihu" else request.count,
             filter=request.filter,
             search_db=request.search_db,
+            sort_field=request.sort_field,
+            sort_order=request.sort_order,
+            sort_min=request.sort_min,
+            sort_max=request.sort_max,
             client=client,
         )
         content = formatters.format_search_items(result.data, request.scope) if result.success else ""

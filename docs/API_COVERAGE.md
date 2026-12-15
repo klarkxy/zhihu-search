@@ -4,14 +4,15 @@
 哪些参数不能交给模型”。如果只是想开始使用，请先看[安装与配置](../setup/README.md)：
 默认选 Skill，高频使用时再配置 MCP。
 
-接口清单快照：2026-09-28；额度与调用保护更新：2026-10-13
+接口清单快照：2026-12-15；额度与调用保护更新：2026-10-13
 
 官方目录：[developer.zhihu.com/docs](https://developer.zhihu.com/docs)
 
 ## 先看结论
 
-知乎官方目录共有 33 条文档：3 条指南、22 条 API、4 条 Skill 和 4 条
-MCP。22 条 API 实际包含 24 个业务端点；
+知乎官方目录共有 31 条文档：5 条指南（授权、Zhihu CLI、统一 MCP、额度、
+价格）、22 条 API（含 OAuth 集成指南）和 4 条 Skill；原先分开的 4 条独立
+MCP 文档已合并进统一 MCP 指南。22 条 API 实际包含 24 个业务端点；
 [额度查询指南](https://developer.zhihu.com/docs?key=quota)另包含 1 个官方额度端点，
 OAuth 指南还包含授权和 token 交换流程。
 
@@ -25,7 +26,7 @@ OAuth 指南还包含授权和 token 交换流程。
 
 | 能力 | HTTP 端点 | CLI | MCP full / OpenAPI |
 |---|---|---|---|
-| 知乎搜索 | `GET /api/v1/content/zhihu_search` | `search --scope zhihu` | `search` |
+| 知乎搜索（支持 `SortBy` 排序/过滤） | `GET /api/v1/content/zhihu_search` | `search --scope zhihu` | `search` |
 | 全网搜索 | `GET /api/v1/content/global_search` | `search --scope web` | `search` |
 | 热榜 | `GET /api/v1/content/hot_list` | `trending` | `trending` |
 | 直答 | `POST /v1/chat/completions` | `ask` | `ask` |
@@ -56,14 +57,28 @@ OAuth 指南还包含授权和 token 交换流程。
 这里的“覆盖”只表示项目已有类型化调用路径，不代表每个知乎账号都拥有对应
 权限；最终仍以知乎返回结果为准。
 
+## 官方统一 MCP 与 Zhihu CLI（只记录，不代理）
+
+官方现在提供统一远程 MCP：`https://developer.zhihu.com/api/mcp/v1`
+（Streamable HTTP，Header `Authorization: Bearer <Access Secret>`），
+提供 `zhihu_search`、`global_search`、`hot_list`、`zhida` 四个工具。
+原先分开的四个独立 MCP 地址仍然可用。只需要搜索、热榜和直答、且客户端
+支持远程 MCP 时可以直接接入；注意官方 MCP 没有本项目的免费额度预查和
+本地每日调用上限。本项目不对它再套一层代理。
+
+官方 Zhihu CLI 从 0.8.0 起提供 `login` 网页授权：CLI 展示授权网址和
+用户码，用户在网页核对账号并批准。这里同样只记录，不接入本项目。
+
 ## MCP 工具开关（高频集成）
 
-MCP 是 Skill 之后的高频集成选项。默认使用 `compact`，避免把低频工具长期
-放进模型上下文：
+MCP 是 Skill 之后的高频集成选项。默认使用 `search`，只把三个搜索工具
+放进模型上下文，避免低频工具长期占用发现空间：
 
 | 档位 | 工具 |
 |---|---|
-| `compact` | `search`、`ask`、`trending`、`other` |
+| `search`（默认） | `search`、`ask`、`trending` |
+| `research` | search 加 `research`、`research_render` |
+| `compact` | search 加 `other` |
 | `knowledge` | compact 加 `knowledge_bases`、`knowledge_items`、`knowledge_search` |
 | `user` | compact 加 5 个 `user_*` / `favlist_contents` 工具 |
 | `questions` | compact 加 `question_recommendations`、`question_answers` |
@@ -72,9 +87,15 @@ MCP 是 Skill 之后的高频集成选项。默认使用 `compact`，避免把�
 | `sync` | compact 加 `sync_save`、`sync_list`、`sync_get`、`sync_prepare`、`sync_preview`、`sync_publish`、`sync_upload_image` |
 | `full` | 上表 22 个上游业务/账号工具，加 `research`、`research_render` 和 `other`，共 25 个。不含 `sync` |
 
+3.x 及更早版本的默认档位是 `compact`；想保留旧行为的升级用户显式写
+`--tools compact` 即可。
+
 选择值是逗号分隔的档位名与工具名混写，结果取并集，例如 `knowledge,user`
 或 `compact,knowledge_search`。只写工具名时为严格 allowlist，例如
-`search,ask,pdf_status`。档位名与工具名不允许重名，避免解析时遮蔽工具。
+`ask,trending,pdf_status`。`search` 和 `research` 同时是档位名和工具名，
+是这个规则的例外：解析时一律按档位处理，而档位本身包含同名工具，因此
+不会遮蔽任何工具；代价是「严格只要 `search` 一个工具」没有对应写法，
+也不提供。除此之外档位名与工具名不允许重名。
 
 `other` 是会话级管理工具：
 
@@ -87,7 +108,9 @@ MCP 是 Skill 之后的高频集成选项。默认使用 `compact`，避免把�
 - `reset` 恢复服务器启动时的工具集合。
 
 只要选择里出现档位名，`other` 就可管理全部 21 个低频工具；纯工具名的严格
-allowlist 下只能管理其中已允许的名称，无法展开列表外工具。
+allowlist 下只能管理其中已允许的名称，无法展开列表外工具。`search` 和
+`research` 档位本身不含 `other`：这两个档位下它不会被调用，要展开低频
+工具需改用 `compact` 或更宽的档位。
 
 启动参数为 `--tools`；也可用 `ZHIHU_MCP_TOOLS` 设置默认值，命令行优先。
 这里的数量容易混淆：MCP `full` 是 **25 个工具**（22 个上游业务/账号工具、
@@ -106,7 +129,7 @@ allowlist 下只能管理其中已允许的名称，无法展开列表外工具�
 
 - [Zhihu CLI 文档](https://developer.zhihu.com/docs?key=zhihu_cli)
 - [全网搜索](https://developer.zhihu.com/api/v1/content/global_search)：`SearchDB` 为 `all`、`realtime` 或 `static`；`Filter` 的官方示例是 `host=="example.com" AND publish_time>=1778494631`（操作符两侧不加空格，站点加双引号，时间戳不加引号，`AND`/`OR` 大写）；最多 20 条；`HasMore` 没有请求用的 cursor；返回的 `EditTime` 是最后编辑时间，不是 `publish_time` 过滤证明；`AuthorityLevel` 字符串 `1` 低、`2` 中、`3` 高、`4` 很高只记载在全网搜索
-- [知乎搜索](https://developer.zhihu.com/api/v1/content/zhihu_search)：最多 10 条；会返回 `AuthorityLevel`，但该页没有 1-4 图例，本仓库不套用；`EditTime` 是发布或更新时间
+- [知乎搜索](https://developer.zhihu.com/api/v1/content/zhihu_search)：最多 10 条；支持 `SortBy`（`字段:方向:(最小值,最大值)`，字段为 `CommentCount`/`VoteUpCount`/`EditTime`/`CreateTime`，方向 `asc`/`desc`/`none`，`none` 只过滤保留原排序，范围两端包含、空边界不限，时间字段用秒级 Unix 时间戳）；会返回 `AuthorityLevel`，但该页没有 1-4 图例，本仓库不套用；`EditTime` 是发布或更新时间；响应新增 `Headline`（用户签名）和 `CreateTime`（创建时间）；`HasMore` 固定为 `false`
 - 产品介绍文章：<https://zhuanlan.zhihu.com/p/2103916806142259391>
 
 | 步骤 | 谁做 | 入口 |
@@ -119,7 +142,7 @@ allowlist 下只能管理其中已允许的名称，无法展开列表外工具�
 
 - `deep`：默认知乎加全网。知识库只在显式给出已有知识库或召回范围时检索。宿主写场景、条件结论、规格与体验、争议。交互数字必须出现在证据摘录里，或带假设编号；公式不能写死数字。
 - `observe`：默认只查知乎，并默认再取最多两个问题的一页回答摘要。摘要不是全文。观点并列，样本不能写成全体用户观点。作者和赞同数只有上游真的返回才保留。
-- `recent`：默认窗口是截至本次时钟的滚动 30 个 86400 秒。全网使用 `SearchDB=realtime` 和 `publish_time` 下界；知乎搜索没有日期参数。发布或更新时间和事件日期分开。缺日期或对不上摘录的日期进入不确定列表，不进入确认时间线。搜索排名不当成时间。
+- `recent`：默认窗口是截至本次时钟的滚动 30 个 86400 秒。全网使用 `SearchDB=realtime` 和 `publish_time` 下界；知乎搜索用 `SortBy=EditTime:none:(<窗口起点>,)` 按同一个窗口起点过滤。`EditTime` 是发布或更新时间，不是事件时间。发布或更新时间和事件日期分开。缺日期或对不上摘录的日期进入不确定列表，不进入确认时间线。搜索排名不当成时间。
 
 证据包的 `report` 和 `html` 固定是 null。空证据、未完成检索上的 complete 报告、没有出处的数字、以及全体用户式表述都会使渲染失败，并且不会写出看起来已经完成的文件。
 
