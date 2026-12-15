@@ -37,7 +37,8 @@ local path; the CLI `research-render` writes files.
 In `compact`, `other(action="enable")` registers the remaining tools for the current
 session; hosts that cache the catalog need a refresh to see them. The `search` and
 `research` profiles do not include `other`. A selection made only
-of explicit tool names is a strict allowlist and `other` cannot extend it. `search` and
+of explicit tool names is a strict allowlist and `other` cannot extend it; the same holds
+when `other` is added to `search` or `research` (for example `search,other,pdf_status`). `search` and
 `research` are both profile names and tool names; they always parse as profiles, which
 already contain the eponymous tools, so a strict allowlist of only the `search` tool
 cannot be written and is not offered. Local uploads

@@ -107,10 +107,10 @@ MCP 是 Skill 之后的高频集成选项。默认使用 `search`，只把三个
 - `disable` 收起上述 21 个工具。
 - `reset` 恢复服务器启动时的工具集合。
 
-只要选择里出现档位名，`other` 就可管理全部 21 个低频工具；纯工具名的严格
-allowlist 下只能管理其中已允许的名称，无法展开列表外工具。`search` 和
-`research` 档位本身不含 `other`：这两个档位下它不会被调用，要展开低频
-工具需改用 `compact` 或更宽的档位。
+选择里有自带 `other` 的档位（`compact` 及更宽）时，`other` 可管理全部 21 个
+低频工具；否则它只能管理启动集合里已允许的名称，无法展开列表外工具。纯工具名
+的严格 allowlist 属于后者，`search,other,pdf_status` 这类 `search` / `research`
+档位加显式 `other` 的组合也一样。要展开低频工具需改用 `compact` 或更宽的档位。
 
 启动参数为 `--tools`；也可用 `ZHIHU_MCP_TOOLS` 设置默认值，命令行优先。
 这里的数量容易混淆：MCP `full` 是 **25 个工具**（22 个上游业务/账号工具、

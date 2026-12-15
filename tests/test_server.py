@@ -304,19 +304,24 @@ def test_default_search_profile_has_three_tools_and_no_other() -> None:
     assert "other" not in server.resolve_mcp_tool_names("research")
 
 
-def test_search_profile_name_counts_as_profile_usage() -> None:
+def test_search_and_research_names_expand_as_profiles() -> None:
     """``search`` 与 ``research`` 同时是档位名和工具名，解析时一律按档位处理。"""
-    names, uses_profile = server._parse_mcp_tool_selection("search")
-    assert names == frozenset({"search", "ask", "trending"})
-    assert uses_profile is True
+    assert server.resolve_mcp_tool_names("search,pdf_status") == frozenset(
+        {"search", "ask", "trending", "pdf_status"}
+    )
+    assert server.resolve_mcp_tool_names("research,quota") == frozenset(
+        {"search", "ask", "trending", "research", "research_render", "quota"}
+    )
 
-    names, uses_profile = server._parse_mcp_tool_selection("search,pdf_status")
-    assert names == frozenset({"search", "ask", "trending", "pdf_status"})
-    assert uses_profile is True
 
-    names, uses_profile = server._parse_mcp_tool_selection("ask,trending")
-    assert names == frozenset({"ask", "trending"})
-    assert uses_profile is False
+def test_unknown_selection_lists_profile_names_only_as_profiles() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        server.resolve_mcp_tool_names("typo")
+    profiles, tools = str(excinfo.value).split("可用工具：")
+    assert "search" in profiles and "research" in profiles
+    listed_tools = set(tools.split(", "))
+    assert "ask" in listed_tools
+    assert not listed_tools & {"search", "research"}
 
 
 def test_capability_profiles_add_one_group_to_the_core_set() -> None:
@@ -542,6 +547,27 @@ async def test_custom_allowlist_cannot_be_broadened_by_other() -> None:
 
     assert after_enable == {"ask", "other"}
     assert after_disable == {"ask", "other"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "selection,startup",
+    [
+        ("search,other,pdf_status", {"search", "ask", "trending", "other", "pdf_status"}),
+        (
+            "research,other",
+            {"search", "ask", "trending", "research", "research_render", "other"},
+        ),
+    ],
+)
+async def test_profiles_without_other_keep_explicit_other_strict(selection, startup) -> None:
+    """search/research 档位不含 other；显式加上的 other 不能越过启动集合。"""
+    server.configure_mcp_tools(selection)
+
+    async with Client(server.mcp) as client:
+        assert {tool.name for tool in await client.list_tools()} == startup
+        await client.call_tool("other", {"action": "enable"})
+        assert {tool.name for tool in await client.list_tools()} == startup
 
 
 @pytest.mark.asyncio

@@ -97,8 +97,9 @@ uvx zhihu-search serve
 升级用户显式写 `--tools compact` 即可。档位和工具名可用
 逗号组合，例如 `knowledge,user` 或 `compact,knowledge_search`；只写工具名
 时则是严格 allowlist（`search` 和 `research` 例外，它们同时是档位名，
-解析时按档位处理）。`ZHIHU_MCP_TOOLS` 可设置默认值，命令行 `--tools`
-优先。
+解析时按档位处理）。只有自带 `other` 的档位（`compact` 及更宽）能让 `other`
+展开全部低频工具；`search,other` 这类组合里的 `other` 不能越过启动集合。
+`ZHIHU_MCP_TOOLS` 可设置默认值，命令行 `--tools` 优先。
 
 建有知乎知识库、需要私有文档检索始终可见时选 `knowledge`，否则模型可能因
 看不到知识库工具而退回普通搜索。

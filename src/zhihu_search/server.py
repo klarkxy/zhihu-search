@@ -176,9 +176,10 @@ def _effective_mcp_tool_selection(selection: str | None) -> str:
 def _parse_mcp_tool_selection(value: str) -> tuple[frozenset[str], bool]:
     """Expand a comma-separated mix of profile names and tool names.
 
-    Returns the resolved allowlist plus whether any profile name was used.
-    Profiles mean "start here, ``other`` may reveal the rest"; a list made only
-    of tool names is strict and cannot be broadened during a session.
+    Returns the resolved allowlist plus whether ``other`` may reveal every
+    optional tool. Only a profile that ships ``other`` (``compact`` and wider)
+    grants that. ``search`` and ``research`` do not, so ``search,other,pdf_status``
+    stays a strict allowlist as it was in 3.x, when ``search`` was only a tool.
     """
     parts = [part.strip() for part in value.strip().lower().split(",") if part.strip()]
     if not parts:
@@ -186,12 +187,12 @@ def _parse_mcp_tool_selection(value: str) -> tuple[frozenset[str], bool]:
 
     names: set[str] = set()
     unknown: set[str] = set()
-    uses_profile = False
+    other_reveals_all = False
     for part in parts:
         profile = MCP_TOOL_PROFILES.get(part)
         if profile is not None:
             names |= profile
-            uses_profile = True
+            other_reveals_all = other_reveals_all or "other" in profile
         elif part in KNOWN_MCP_TOOL_NAMES:
             names.add(part)
         else:
@@ -201,9 +202,9 @@ def _parse_mcp_tool_selection(value: str) -> tuple[frozenset[str], bool]:
         raise ValueError(
             f"未知 MCP 工具或档位：{', '.join(sorted(unknown))}；"
             f"可用档位：{', '.join(sorted(MCP_TOOL_PROFILES))}；"
-            f"可用工具：{', '.join(sorted(KNOWN_MCP_TOOL_NAMES))}"
+            f"可用工具：{', '.join(sorted(KNOWN_MCP_TOOL_NAMES.difference(MCP_TOOL_PROFILES)))}"
         )
-    return frozenset(names), uses_profile
+    return frozenset(names), other_reveals_all
 
 
 def resolve_mcp_tool_names(selection: str | None = None) -> frozenset[str]:
@@ -220,11 +221,11 @@ def configure_mcp_tools(selection: str | None = None) -> frozenset[str]:
     """Apply one process-wide MCP tool allowlist before the server starts."""
     global _session_expandable_tool_names
 
-    names, uses_profile = _parse_mcp_tool_selection(
+    names, other_reveals_all = _parse_mcp_tool_selection(
         _effective_mcp_tool_selection(selection)
     )
     _session_expandable_tool_names = (
-        OPTIONAL_MCP_TOOL_NAMES if uses_profile else names & OPTIONAL_MCP_TOOL_NAMES
+        OPTIONAL_MCP_TOOL_NAMES if other_reveals_all else names & OPTIONAL_MCP_TOOL_NAMES
     )
     mcp.enable(names=set(names), components={"tool"}, only=True)
     return names

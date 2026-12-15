@@ -64,7 +64,8 @@ Skill discovery is independent of MCP registration; the CLI works on demand with
 long-lived service. Configure persistent MCP only when the user explicitly asks for
 high-frequency integration and accepts the client process lifecycle. Profiles are `search`
 (the default), `research`, `compact`, `knowledge`, `user`, `questions`, `creator`, `office`,
-and `full`; names may be mixed with explicit tool names.
+`full`, and the opt-in `sync` (not part of `full` and never revealed by `other`); names may
+be mixed with explicit tool names.
 
 ```text
 command: uvx
@@ -74,7 +75,7 @@ args:    zhihu-search serve
 The default `search` profile lists only `search`, `ask`, and `trending`. In compact mode,
 `other(action="enable")` registers low-frequency tools for the current
 session; hosts that cache the catalog need a refresh. A strict allowlist cannot be expanded
-beyond its allowed names.
+beyond its allowed names, and neither can `other` added to `search` or `research`.
 
 A long-lived Codex host may retain one stdio process tree per task context until the host
 exits. `codex mcp list` shows current registrations.
