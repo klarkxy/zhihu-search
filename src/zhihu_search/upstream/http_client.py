@@ -22,13 +22,17 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import re
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal, Optional
-from urllib.parse import quote, urlparse
+from typing import Any, Callable, Literal, Optional
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -224,7 +228,10 @@ _ZHIHU_ANSWER_PATHS = (
     re.compile(r"^/question/[0-9]+/answer/[0-9]+/?$"),
 )
 _ZHIHU_ARTICLE_PATH = re.compile(r"^/p/[0-9]+/?$")
-_ZHIHU_QUESTION_PATH = re.compile(r"^/question/[0-9]+/?$")
+_ZHIHU_QUESTION_PATH = re.compile(r"^/question/([1-9][0-9]{0,18})/?$")
+_ZHIHU_QUESTION_ANSWER_PATH = re.compile(
+    r"^/question/([1-9][0-9]{0,18})/answer/[1-9][0-9]{0,18}/?$"
+)
 _CREATOR_WWW_PATHS = (
     re.compile(r"^/answer/[0-9]+/?$"),
     re.compile(r"^/question/[0-9]+/answer/[0-9]+/?$"),
@@ -248,6 +255,56 @@ class ApiResult:
     headers: dict[str, str]
 
 
+RESPONSE_CACHE_TTLS = {
+    "/api/v1/content/hot_list": 300.0,
+    "/api/v1/content/zhihu_search": 600.0,
+    "/api/v1/content/global_search": 600.0,
+    "/api/v1/content/question_answers": 600.0,
+}
+RESPONSE_CACHE_MAX_ENTRIES = 200
+
+
+def zhihu_response_cache_key(access_secret: str, path: str, params: dict[str, Any]) -> str:
+    items: list[list[str]] = []
+    for key in sorted(params, key=lambda value: str(value)):
+        value = params[key]
+        values = value if isinstance(value, (list, tuple)) else [value]
+        for item in values:
+            items.append([str(key), str(item)])
+    digest = hashlib.sha256(access_secret.encode("utf-8")).hexdigest()[:16]
+    canonical = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
+    return f"{digest}|{path}|{canonical}"
+
+
+class ZhihuResponseCache:
+    """Small in-process LRU for successful envelope GET results."""
+
+    def __init__(self, *, now: Callable[[], float] = time.time, max_entries: int = RESPONSE_CACHE_MAX_ENTRIES) -> None:
+        self._now = now
+        self._max_entries = max_entries
+        self._entries: OrderedDict[str, tuple[float, ApiResult]] = OrderedDict()
+
+    def get(self, key: str) -> ApiResult | None:
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        expires, value = entry
+        if self._now() >= expires:
+            self._entries.pop(key, None)
+            return None
+        self._entries.move_to_end(key)
+        return copy.deepcopy(value)
+
+    def set(self, key: str, value: ApiResult, ttl: float) -> None:
+        self._entries.pop(key, None)
+        self._entries[key] = (self._now() + ttl, copy.deepcopy(value))
+        while len(self._entries) > self._max_entries:
+            self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
 class ZhihuRestClient:
     """一个实例覆盖知乎开放平台数据接口并共享连接池。"""
 
@@ -258,6 +315,7 @@ class ZhihuRestClient:
         timeout: float = DEFAULT_TIMEOUT,
         client: Optional[httpx.AsyncClient] = None,
         call_policy: CallPolicy | None = None,
+        response_cache: ZhihuResponseCache | None = None,
     ) -> None:
         self._access_secret = access_secret
         self._timeout = timeout
@@ -266,6 +324,7 @@ class ZhihuRestClient:
         )
         self._owns_client = client is None
         self._call_policy = call_policy
+        self._response_cache = response_cache or ZhihuResponseCache()
 
     # ------------------------------------------------------------------
     # 公共：构造请求 / 解析响应
@@ -299,10 +358,13 @@ class ZhihuRestClient:
             return await execute()
 
         async def quota(api_id: str) -> Any:
-            result = await self._envelope_get("/api/v1/quota", {"APIIDs": api_id})
+            result = await self._envelope_get("/api/v1/quota", {"APIIDs": api_id}, timeout=10.0)
             return result.data
 
-        return await (self._call_policy or CallPolicy()).run(path, kwargs.get("json"), quota, execute)
+        credential = hashlib.sha256(self._access_secret.encode("utf-8")).hexdigest()[:16]
+        return await (self._call_policy or CallPolicy()).run(
+            path, kwargs.get("json"), quota, execute, credential=credential
+        )
 
     async def _envelope_get(
         self,
@@ -312,6 +374,13 @@ class ZhihuRestClient:
         timeout: float | None = None,
         oauth_token: str | None = None,
     ) -> ApiResult:
+        cache_ttl = RESPONSE_CACHE_TTLS.get(path)
+        cache_key = None
+        if cache_ttl is not None and oauth_token is None:
+            cache_key = zhihu_response_cache_key(self._access_secret, path, params)
+            cached = self._response_cache.get(cache_key)
+            if cached is not None:
+                return cached
         try:
             resp = await self._request("GET",
                 path,
@@ -323,7 +392,10 @@ class ZhihuRestClient:
             raise UpstreamTimeout(f"{path} 请求超时") from exc
         except httpx.HTTPError as exc:
             raise UpstreamUnavailable(f"{path} 网络错误：{exc}") from exc
-        return self._parse_envelope(resp, path)
+        result = self._parse_envelope(resp, path)
+        if cache_key is not None and cache_ttl is not None:
+            self._response_cache.set(cache_key, result, cache_ttl)
+        return result
 
     async def _envelope_post(
         self,
@@ -1158,12 +1230,22 @@ class ZhihuRestClient:
     def _parse_https_zhihu(cls, value: str, *, name: str):
         cls._validate_nonempty_string(value, name=name)
         try:
-            parsed = urlparse(value)
+            parsed = urlsplit(value)
             hostname = parsed.hostname
+            port = parsed.port
         except ValueError as exc:
             raise InvalidArguments(f"{name} 不是有效 URL") from exc
         if parsed.scheme != "https" or hostname is None:
             raise InvalidArguments(f"{name} 必须是 HTTPS 知乎链接")
+        if (
+            parsed.username is not None
+            or parsed.password is not None
+            or port is not None
+            or "@" in parsed.netloc
+            or ":" in parsed.netloc
+            or ";" in parsed.path
+        ):
+            raise InvalidArguments(f"{name} 不能包含账号信息、端口或路径参数")
         return parsed
 
     @staticmethod
@@ -1259,13 +1341,15 @@ class ZhihuRestClient:
     def _validate_question_url(cls, question_url: str) -> str:
         cleaned = question_url.strip() if isinstance(question_url, str) else question_url
         parsed = cls._parse_https_zhihu(cleaned, name="question_url")
-        if (
-            parsed.hostname == "www.zhihu.com"
-            and _ZHIHU_QUESTION_PATH.fullmatch(parsed.path)
-        ):
-            return cleaned
+        if parsed.hostname == "www.zhihu.com":
+            match = _ZHIHU_QUESTION_PATH.fullmatch(
+                parsed.path
+            ) or _ZHIHU_QUESTION_ANSWER_PATH.fullmatch(parsed.path)
+            if match:
+                return f"https://www.zhihu.com/question/{match.group(1)}"
         raise InvalidArguments(
-            "question_url 必须是 https://www.zhihu.com/question/{id} 形式的问题链接"
+            "question_url 必须是 https://www.zhihu.com/question/{id} 问题链接，"
+            "或 https://www.zhihu.com/question/{qid}/answer/{aid} 回答链接"
         )
 
     @classmethod

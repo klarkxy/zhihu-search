@@ -36,8 +36,7 @@ uvx zhihu-search research recent "减肥药近期进展" --window-days 30 --form
 MCP tool: `research`. OpenAPI: `POST /research`. Both return the same packet.
 `max_calls` defaults to 6 and accepts 1–12. `count` accepts 1–10. Neither field
 can change `ZHIHU_ALLOW_PAID` or the Beijing-day cap. A failed upstream call stops
-the rest of the plan. Nothing is retried. Each sent call still goes through the
-fresh free-quota check.
+the rest of the plan. Nothing is retried. Each sent call still goes through free-quota protection; identical cached results do not spend quota.
 
 Questions may be up to 500 characters. Each search query must be 2–100 characters.
 If the question is longer, pass `--angle` values; the tool will not truncate it.
@@ -67,9 +66,12 @@ window, not after the packet clock, and the excerpt must use it as an event.
 `2026-11-01` are rejected. A publication or update date, or an assumption, cannot
 enter the confirmed timeline. Uncertain items stay outside it.
 
-`/answer/{id}` and `zhuanlan.zhihu.com/p/{id}` are not followed. `question_answers`
-only accepts `https://www.zhihu.com/question/{id}`. A later answer summary is kept
-even when its canonical URL matches an earlier search hit with a different excerpt.
+Standalone `/answer/{id}` and `zhuanlan.zhihu.com/p/{id}` are not followed.
+`question_answers` accepts `https://www.zhihu.com/question/{id}` and
+`https://www.zhihu.com/question/{qid}/answer/{aid}` (normalizing the latter to the
+parent question URL to return that question's answer summaries, rather than fetching
+a single answer). A later answer summary is kept even when its canonical URL matches
+an earlier search hit with a different excerpt.
 
 `AuthorityLevel` is copied as returned. The labels low / medium / high / very high
 are applied only when the source is web and the value is the string `1`, `2`, `3`,
