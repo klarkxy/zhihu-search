@@ -335,19 +335,28 @@ async def test_recent_zhihu_search_uses_edit_time_sort_window():
 
 
 @pytest.mark.asyncio
-async def test_deep_zhihu_search_sends_no_sort_by():
-    """deep/observe 的知乎搜索不带 SortBy。"""
-    client = FakeClient(zhihu=[{
-        "Title": "一条",
-        "Url": "https://www.zhihu.com/question/42",
-        "ContentText": "内容",
-    }])
+@pytest.mark.parametrize("workflow", ["deep", "observe"])
+async def test_deep_and_observe_send_no_sort_by_and_never_claim_one(workflow):
+    """deep/observe 的知乎搜索不带 SortBy；条目带 EditTime 时证据包也不声称用了 SortBy。"""
+    client = FakeClient(
+        zhihu=[{
+            "Title": "一条",
+            "Url": "https://www.zhihu.com/question/42",
+            "ContentText": "内容",
+            "EditTime": 1699000000,
+        }],
+        answers=[{
+            "Url": "https://www.zhihu.com/question/42/answer/7",
+            "Content": "回答摘要",
+            "EditTime": 1699500000,
+        }],
+    )
     packet = await _collect(
         client,
-        workflow="deep",
+        workflow=workflow,
         question=QUESTION,
         sources=["zhihu"],
-        follow_questions=False,
+        follow_questions=workflow == "observe",
         as_of=1700000000,
     )
     zhihu_call = next(call for call in client.calls if call[0] == "zhihu")
@@ -355,6 +364,42 @@ async def test_deep_zhihu_search_sends_no_sort_by():
     assert packet["dates"]["zhihu_date_filter"] is False
     sent = next(call for call in packet["calls"] if call["endpoint"] == "zhihu_search")
     assert sent["sort_by"] is None
+    assert packet["evidence"][0]["upstream_times"][0]["field"] == "EditTime"
+    if workflow == "observe":
+        assert any(item["source"] == "question_answers" for item in packet["evidence"])
+    assert "SortBy" not in json.dumps(packet, ensure_ascii=False)
+    assert "SortBy" not in research.format_evidence_packet(packet)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sources,extra,web_noted,zhihu_noted",
+    [
+        (["web"], {}, True, False),
+        (["zhihu"], {}, False, True),
+        (["knowledge"], {"recall_scopes": ["personal"]}, False, False),
+        (["zhihu", "web"], {}, True, True),
+    ],
+)
+async def test_recent_limitations_only_describe_searched_sources(
+    sources, extra, web_noted, zhihu_noted
+):
+    """recent 的局限只描述本次真正检索过的来源的日期过滤。"""
+    packet = await _collect(
+        FakeClient(),
+        workflow="recent",
+        question="减肥药近期进展",
+        sources=sources,
+        as_of=1700000000,
+        window_days=30,
+        **extra,
+    )
+    limitations = " ".join(packet["limitations"])
+    assert ("SearchDB=realtime" in limitations) is web_noted
+    assert ("SortBy" in limitations) is zhihu_noted
+    assert packet["dates"]["zhihu_date_filter"] is zhihu_noted
+    rendered = research.format_evidence_packet(packet)
+    assert ("SortBy" in rendered) is zhihu_noted
 
 
 @pytest.mark.asyncio

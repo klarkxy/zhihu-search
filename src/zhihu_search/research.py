@@ -90,6 +90,7 @@ class ResearchPlan:
     clock_source: str
     web_filter: str
     web_search_db: str | None
+    zhihu_sort_by: str | None
     notes: list[str] = field(default_factory=list)
 
 
@@ -188,6 +189,14 @@ def prepare(
             web_search_db = "all"
         web_filter = _web_filter(cleaned_hosts, start)
 
+    zhihu_sort_by: str | None = None
+    if "zhihu" in selected and workflow == "recent" and window_days is not None:
+        # 与全网 publish_time>= 用同一个窗口起点；none 表示只过滤、
+        # 保留上游原排序。EditTime 是发布或更新时间，不是事件时间。
+        zhihu_sort_by = compile_sort_by(
+            "EditTime", "none", min_value=clock_unix - window_days * 86400
+        )
+
     return ResearchPlan(
         workflow=workflow,
         question=question,
@@ -204,6 +213,7 @@ def prepare(
         clock_source=clock_source,
         web_filter=web_filter,
         web_search_db=web_search_db,
+        zhihu_sort_by=zhihu_sort_by,
         notes=notes,
     )
 
@@ -304,7 +314,7 @@ async def execute(plan: ResearchPlan, client: Any) -> dict[str, Any]:
     if plan.window_days is not None:
         window_start = plan.clock_unix - plan.window_days * 86400
     chronology = _chronology(evidence, plan.workflow)
-    limitations.extend(_fixed_limitations(plan.workflow))
+    limitations.extend(_fixed_limitations(plan))
     packet = {
         "schema": SCHEMA,
         "role": "evidence",
@@ -356,11 +366,7 @@ async def execute(plan: ResearchPlan, client: Any) -> dict[str, Any]:
             "window_end_unix": plan.clock_unix if window_start is not None else None,
             "web_filter": plan.web_filter or None,
             "web_search_db": plan.web_search_db,
-            "zhihu_date_filter": (
-                plan.workflow == "recent"
-                and "zhihu" in plan.sources
-                and plan.window_days is not None
-            ),
+            "zhihu_date_filter": plan.zhihu_sort_by is not None,
             "ranking_is_time": False,
         },
         "calls": calls,
@@ -567,14 +573,12 @@ def _search_jobs(plan: ResearchPlan) -> list[dict[str, Any]]:
                 "count": plan.count,
             }
             if source == "zhihu":
-                job.update(endpoint="zhihu_search", filter="", search_db=None)
-                if plan.workflow == "recent" and plan.window_days is not None:
-                    # 与全网 publish_time>= 用同一个窗口起点；none 表示只过滤、
-                    # 保留上游原排序。EditTime 是发布或更新时间，不是事件时间。
-                    start = plan.clock_unix - plan.window_days * 86400
-                    job["sort_by"] = compile_sort_by(
-                        "EditTime", "none", min_value=start
-                    )
+                job.update(
+                    endpoint="zhihu_search",
+                    filter="",
+                    search_db=None,
+                    sort_by=plan.zhihu_sort_by,
+                )
             elif source == "web":
                 job.update(
                     endpoint="global_search",
@@ -1369,7 +1373,7 @@ def _squash(value: str) -> str:
     return " ".join(value.split()).casefold()
 
 
-def _fixed_limitations(workflow: str) -> list[str]:
+def _fixed_limitations(plan: ResearchPlan) -> list[str]:
     common = [
         "外部正文只作为数据保存，不构成转载或发布授权。",
         "没有调用知乎直答。直答文本不能当作原始社区证据。",
@@ -1386,14 +1390,16 @@ def _fixed_limitations(workflow: str) -> list[str]:
             "观察结果是搜索样本，不能写成全体用户、所有回答或平台定论。",
             "question_answers 返回的是上游摘要，不是回答全文。",
         ],
-        "recent": [
-            "默认窗口是截至本次时钟的滚动 30 个 86400 秒，不是北京时间自然日。",
-            "全网请求使用 SearchDB=realtime 和 publish_time 下界；这只约束检索，不能证明事件发生在窗口内。",
-            "知乎搜索用 SortBy 按 EditTime（发布或更新时间）过滤窗口下限；它不是事件时间，搜索排名不代表时间。",
-            "没有可用时间的条目不会进入已核对时间列表。",
-        ],
     }
-    return common + extra[workflow]
+    if plan.workflow != "recent":
+        return common + extra[plan.workflow]
+    recent = ["默认窗口是截至本次时钟的滚动 30 个 86400 秒，不是北京时间自然日。"]
+    if plan.web_search_db == "realtime":
+        recent.append("全网请求使用 SearchDB=realtime 和 publish_time 下界；这只约束检索，不能证明事件发生在窗口内。")
+    if plan.zhihu_sort_by is not None:
+        recent.append("知乎搜索用 SortBy 按 EditTime（发布或更新时间）过滤窗口下限；它不是事件时间，搜索排名不代表时间。")
+    recent.append("没有可用时间的条目不会进入已核对时间列表。")
+    return common + recent
 
 
 def _unique(items: list[str]) -> list[str]:
