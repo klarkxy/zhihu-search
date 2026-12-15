@@ -41,13 +41,12 @@ def format_search_items(data: dict | None, scope: str) -> str:
         lines.append(f"### {idx}. {title}")
         lines.append(f"- 类型：{ctype}　|　作者：{author}　|　权威：{auth_level}")
         lines.append(f"- 链接：{url}")
-        time_parts = []
-        if edit_time_str:
-            time_parts.append(edit_time_str)
-        if create_time_str:
-            time_parts.append(f"创建：{create_time_str}")
-        if time_parts:
-            lines.append(f"- 时间：{'　|　'.join(time_parts)}")
+        if edit_time_str and create_time_str:
+            lines.append(f"- 时间：{edit_time_str}　|　创建：{create_time_str}")
+        elif edit_time_str:
+            lines.append(f"- 时间：{edit_time_str}")
+        elif create_time_str:
+            lines.append(f"- 创建时间：{create_time_str}")
         lines.append(f"- 数据：赞同 {votes}　|　评论 {comments}")
         if summary:
             lines.append("")

@@ -58,6 +58,21 @@ class TestFormatSearchItems:
         assert "创建：2023-11-14" in result
         assert "2024-03-09" in result
 
+    def test_create_time_only_uses_its_own_label(self):
+        """只有 CreateTime 时不写成「时间：创建：」。"""
+        data = {
+            "Items": [
+                {
+                    "Title": "T",
+                    "Url": "https://zhuanlan.zhihu.com/p/123",
+                    "CreateTime": 1700000000,
+                }
+            ]
+        }
+        result = formatters.format_search_items(data, scope="zhihu")
+        assert "- 创建时间：2023-11-14" in result
+        assert "时间：创建：" not in result
+
     def test_create_time_absent_or_non_int_is_ignored(self):
         data = {
             "Items": [
