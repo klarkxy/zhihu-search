@@ -108,7 +108,7 @@ async def run_search(
     filter: str = "",
     search_db: str = "all",
     sort_field: str | None = None,
-    sort_order: str = "desc",
+    sort_order: str | None = None,
     sort_min: int | None = None,
     sort_max: int | None = None,
     client: ZhihuRestClient | None = None,
@@ -122,7 +122,7 @@ async def run_search(
         filter: 高级筛选，仅 ``scope='web'`` 生效。
         search_db: 全网搜索索引范围（``all`` / ``realtime`` / ``static``）。
         sort_field: 知乎搜索排序字段，仅 ``scope='zhihu'`` 生效。
-        sort_order: 排序方向（``asc`` / ``desc`` / ``none``）。
+        sort_order: 排序方向（``asc`` / ``desc`` / ``none``），默认 ``desc``；须与 sort_field 同用。
         sort_min: 排序字段过滤下界（非负整数，须与 sort_field 同用）。
         sort_max: 排序字段过滤上界（非负整数，须与 sort_field 同用）。
         client: 可复用的客户端实例（MCP 场景传入）。
@@ -130,21 +130,28 @@ async def run_search(
     Returns:
         :class:`CommandResult`，success 为 True 时 data 含 API 响应体。
     """
+    sort_given = any(
+        value is not None for value in (sort_field, sort_order, sort_min, sort_max)
+    )
+
     async def call(own: ZhihuRestClient) -> ApiResult:
-        if sort_field is None and (sort_min is not None or sort_max is not None):
-            raise InvalidArguments(
-                "sort_min / sort_max 必须配合 sort_field 一起使用"
-            )
         if scope == "zhihu":
             sort_by = None
             if sort_field is not None:
                 sort_by = compile_sort_by(
-                    sort_field, sort_order, sort_min, sort_max
+                    sort_field,
+                    "desc" if sort_order is None else sort_order,
+                    sort_min,
+                    sort_max,
+                )
+            elif sort_given:
+                raise InvalidArguments(
+                    "sort_order / sort_min / sort_max 必须配合 sort_field 一起使用"
                 )
             return await own.zhihu_search(
                 query=query, count=count, sort_by=sort_by
             )
-        if sort_field is not None:
+        if sort_given:
             raise InvalidArguments(
                 "排序参数仅 scope='zhihu' 的站内搜索生效；"
                 "全网搜索请使用 filter 表达式"

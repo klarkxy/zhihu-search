@@ -93,9 +93,9 @@ class SearchRequest(ToolRequest):
         None,
         description="知乎站内搜索排序字段（区分大小写），仅 scope=zhihu 生效。",
     )
-    sort_order: Literal["asc", "desc", "none"] = Field(
-        "desc",
-        description="排序方向；none 表示只按范围过滤、保留原排序。",
+    sort_order: Literal["asc", "desc", "none"] | None = Field(
+        None,
+        description="排序方向，默认 desc；none 表示只按范围过滤、保留原排序。须配合 sort_field。",
     )
     sort_min: int | None = Field(
         None,

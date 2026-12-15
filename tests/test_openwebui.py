@@ -212,6 +212,21 @@ def test_search_route_passes_sort_arguments() -> None:
     assert kwargs["sort_max"] is None
 
 
+def test_search_route_leaves_sort_order_unset_by_default() -> None:
+    client = _client(api_key=None)
+    run_search = AsyncMock(
+        return_value=CommandResult(success=True, data={"Items": []})
+    )
+    with (
+        patch.object(openwebui, "_get_client", return_value=object()),
+        patch("zhihu_search.openwebui.commands.run_search", new=run_search),
+    ):
+        response = client.post("/search", json={"query": "RAG", "scope": "web"})
+
+    assert response.status_code == 200
+    assert run_search.await_args.kwargs["sort_order"] is None
+
+
 def test_search_route_rejects_negative_sort_bound() -> None:
     """负数排序边界在 schema 层被拒绝。"""
     client = _client(api_key=None)

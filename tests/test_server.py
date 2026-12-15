@@ -208,10 +208,15 @@ async def test_core_tool_metadata_and_schemas_are_stable() -> None:
                 ),
             },
             "sort_order": {
-                "default": "desc",
-                "description": "排序方向：asc 升序、desc 降序、none 只过滤并保留原排序。",
-                "enum": ["asc", "desc", "none"],
-                "type": "string",
+                "anyOf": [
+                    {"enum": ["asc", "desc", "none"], "type": "string"},
+                    {"type": "null"},
+                ],
+                "default": None,
+                "description": (
+                    "排序方向：asc 升序、desc 降序（默认）、none 只过滤并保留原排序。"
+                    "必须配合 sort_field 使用。"
+                ),
             },
             "sort_min": {
                 "anyOf": [
@@ -431,6 +436,18 @@ async def test_search_web_scope_rejects_sort_field() -> None:
             query="测试排序",
             scope="web",
             sort_field="VoteUpCount",
+        )
+
+    assert result.is_error is True
+    assert "scope='zhihu'" in result.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_search_web_scope_rejects_sort_order_alone() -> None:
+    """scope='web' 只传 sort_order 也必须报错，不能静默忽略。"""
+    with patch.object(server, "_get_client", return_value=object()):
+        result = await server.search(
+            query="测试排序", scope="web", sort_order="asc"
         )
 
     assert result.is_error is True

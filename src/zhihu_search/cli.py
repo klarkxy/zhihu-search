@@ -244,8 +244,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument(
         "--sort-order",
         choices=["asc", "desc", "none"],
-        default="desc",
-        help="排序方向；none 表示只按范围过滤、保留原排序。",
+        default=None,
+        help="排序方向，默认 desc；none 表示只按范围过滤、保留原排序。须配合 --sort-field。",
     )
     sp.add_argument(
         "--sort-min",

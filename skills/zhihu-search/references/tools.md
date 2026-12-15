@@ -22,8 +22,8 @@ uvx zhihu-search trending --limit 30
   filters Zhihu-scope results: `--sort-order asc|desc|none` (default `desc`; `none` only
   filters and keeps the original ranking), `--sort-min` / `--sort-max` are inclusive
   non-negative integer bounds, either end may be omitted, and time fields take unix
-  seconds. `--sort-min`/`--sort-max` require `--sort-field`. Sort arguments are rejected
-  for `--scope web`. `EditTime` is publication or update time, not an event time, and
+  seconds. `--sort-order`/`--sort-min`/`--sort-max` require `--sort-field`. Any sort
+  argument is rejected for `--scope web`. `EditTime` is publication or update time, not an event time, and
   ranking is not a date.
 - `--filter` and `--search-db all|realtime|static` apply to web scope only. Official filter
   syntax has no spaces around operators, quotes host values, and leaves timestamps bare:

@@ -190,18 +190,40 @@ async def test_run_search_without_sort_field_sends_no_sort_by():
 
 
 @pytest.mark.asyncio
-async def test_run_search_web_scope_rejects_sort_field():
-    """scope='web' 传 sort_field 返回错误，且不发任何请求。"""
+async def test_run_search_sort_field_alone_sorts_descending():
+    with respx.mock(assert_all_called=True) as router:
+        route = router.get(f"{BASE_URL}/api/v1/content/zhihu_search").mock(
+            return_value=httpx.Response(200, json=_envelope(data={"Items": []}))
+        )
+        async with ZhihuRestClient(SECRET) as client:
+            result = await commands.run_search(
+                query="RAG", sort_field="VoteUpCount", client=client
+            )
+
+    assert result.success is True
+    assert route.calls.last.request.url.params["SortBy"] == "VoteUpCount:desc"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sort_args",
+    [
+        {"sort_field": "VoteUpCount"},
+        {"sort_order": "asc"},
+        {"sort_order": "desc"},
+        {"sort_min": 10},
+        {"sort_max": 10},
+    ],
+)
+async def test_run_search_web_scope_rejects_any_sort_argument(sort_args):
+    """scope='web' 传任一排序参数都先报 scope 错误，且不发任何请求。"""
     with respx.mock(assert_all_called=False) as router:
         route = router.get(f"{BASE_URL}/api/v1/content/global_search").mock(
             return_value=httpx.Response(200, json=_envelope(data={"Items": []}))
         )
         async with ZhihuRestClient(SECRET) as client:
             result = await commands.run_search(
-                query="AI",
-                scope="web",
-                sort_field="VoteUpCount",
-                client=client,
+                query="AI", scope="web", client=client, **sort_args
             )
 
     assert result.success is False
@@ -210,15 +232,24 @@ async def test_run_search_web_scope_rejects_sort_field():
 
 
 @pytest.mark.asyncio
-async def test_run_search_sort_bounds_require_sort_field():
-    """只传 sort_min/sort_max 不传 sort_field 时返回错误。"""
-    async with ZhihuRestClient(SECRET) as client:
-        result = await commands.run_search(
-            query="RAG", sort_min=10, client=client
+@pytest.mark.parametrize(
+    "sort_args",
+    [{"sort_order": "asc"}, {"sort_order": "none"}, {"sort_min": 10}, {"sort_max": 10}],
+)
+async def test_run_search_sort_arguments_require_sort_field(sort_args):
+    """站内搜索只传 sort_order / sort_min / sort_max 时报错，且不发请求。"""
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(f"{BASE_URL}/api/v1/content/zhihu_search").mock(
+            return_value=httpx.Response(200, json=_envelope(data={"Items": []}))
         )
+        async with ZhihuRestClient(SECRET) as client:
+            result = await commands.run_search(
+                query="RAG", client=client, **sort_args
+            )
 
     assert result.success is False
     assert "sort_field" in (result.error or "")
+    assert not route.calls
 
 
 @pytest.mark.asyncio

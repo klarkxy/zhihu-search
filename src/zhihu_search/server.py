@@ -313,9 +313,14 @@ async def search(
         ),
     ] = None,
     sort_order: Annotated[
-        Literal["asc", "desc", "none"],
-        Field(description="排序方向：asc 升序、desc 降序、none 只过滤并保留原排序。"),
-    ] = "desc",
+        Literal["asc", "desc", "none"] | None,
+        Field(
+            description=(
+                "排序方向：asc 升序、desc 降序（默认）、none 只过滤并保留原排序。"
+                "必须配合 sort_field 使用。"
+            )
+        ),
+    ] = None,
     sort_min: Annotated[
         int | None,
         Field(
@@ -347,7 +352,7 @@ async def search(
             ``host=="example.com" AND publish_time>=1778494631``。
         search_db: 全网搜索索引范围（all / realtime / static）。
         sort_field: 站内搜索排序字段（区分大小写）。
-        sort_order: 排序方向；none 表示只按范围过滤、保留原排序。
+        sort_order: 排序方向，默认 desc；none 表示只按范围过滤、保留原排序。须配合 sort_field。
         sort_min: 过滤下界（含），须配合 sort_field。
         sort_max: 过滤上界（含），须配合 sort_field。
     """
