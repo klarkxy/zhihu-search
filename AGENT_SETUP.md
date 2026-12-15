@@ -14,7 +14,7 @@
 
 1. **检查环境与凭证**：`uvx --version`、`npx --version`、`uvx zhihu-search --check-token`（离线不扣额度；`--probe` 会消耗 1 次 `hot_list` 额度，仅在需要连通性验证时执行一次）。
 2. **默认安装 Skill**：执行 `uvx zhihu-search install-skill`（或按需加 `--agent <name>` / `--project`），重载客户端后用真实中文社区研究问题验证能返回来源链接。
-3. **仅在高频场景配置 MCP**：使用 `uvx zhihu-search serve --tools compact`（按需可选能力档位：`compact`、`knowledge`、`user`、`questions`、`creator`、`office`、`full`，以及独立同步发布档位 `sync`；注意 `full` 与 `other` 均不含 `sync_*` 工具）；各客户端配置见 [`setup/README.md`](setup/README.md)。
+3. **仅在高频场景配置 MCP**：使用 `uvx zhihu-search serve`（默认 `search` 档位只有 `search`、`ask`、`trending` 3 个工具；按需可选能力档位：`research`、`compact`、`knowledge`、`user`、`questions`、`creator`、`office`、`full`，以及独立同步发布档位 `sync`；`search` 与 `research` 档位不含 `other`，`full` 与 `other` 均不含 `sync_*` 工具；从 3.x 升级、想保留旧默认行为时改用 `--tools compact`）；各客户端配置见 [`setup/README.md`](setup/README.md)。
 
 ## 错误目录与排障
 

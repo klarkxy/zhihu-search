@@ -47,13 +47,15 @@ Default sources:
 |---|---|---|
 | `deep` | Zhihu and web | Knowledge only when `--knowledge-base-id` or `--recall-scope` is set |
 | `observe` | Zhihu | Follows up to two question URLs unless `--no-follow-questions` |
-| `recent` | Zhihu and web | Web uses `SearchDB=realtime` and `publish_time>=<unix>` |
+| `recent` | Zhihu and web | Web uses `SearchDB=realtime` and `publish_time>=<unix>`; Zhihu uses `SortBy=EditTime:none:(<window start>,)` |
 
 `--host` adds the official filter form `host=="example.com"`. Combined with the
 recent window it is `host=="example.com" AND publish_time>=<unix>`. `zhihu.com` is rejected. Recent's
 window defaults to 30 rolling periods of 86400 seconds ending at the process clock,
-or at `--as-of`. The clock is shown as `Asia/Shanghai`. Zhihu search has no date
-parameter, so a local `EditTime` comparison is not a server `publish_time` filter.
+or at `--as-of`. The clock is shown as `Asia/Shanghai`. Recent Zhihu search sends
+`SortBy=EditTime:none:(<window start>,)` with the same window start: the server filters
+by `EditTime` (publication or update time), which is not a `publish_time` filter and
+not an event time, and the upper window bound is only compared locally.
 Web `EditTime` is the last edit. If the response has no returned `publish_time`
 field, the bucket is `publish_filter_not_verifiable`. `CreateTime` is kept raw when
 present. `confirmed_events` in the packet is always empty.

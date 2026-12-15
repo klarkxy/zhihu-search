@@ -90,6 +90,51 @@ OfficialQuotaId = Literal[
 ]
 CreatorContentType = Literal["all", "answer", "article", "pin", "zvideo"]
 CommentOrder = Literal["score", "reverse", "ascending"]
+ZhihuSortField = Literal["CommentCount", "VoteUpCount", "EditTime", "CreateTime"]
+ZhihuSortOrder = Literal["asc", "desc", "none"]
+
+_ZHIHU_SORT_FIELDS = frozenset(
+    {"CommentCount", "VoteUpCount", "EditTime", "CreateTime"}
+)
+_ZHIHU_SORT_ORDERS = frozenset({"asc", "desc", "none"})
+
+
+def compile_sort_by(
+    field: str,
+    order: str = "desc",
+    min_value: int | None = None,
+    max_value: int | None = None,
+) -> str:
+    """按官方格式组装知乎搜索的 ``SortBy``：``字段:方向:(最小值,最大值)``。
+
+    字段区分大小写；方向 ``none`` 表示只过滤、保留原排序。范围两端都包含，
+    空边界表示不限；两端都省略时不写括号。时间字段用秒级 Unix 时间戳。
+    """
+    if not isinstance(field, str) or field not in _ZHIHU_SORT_FIELDS:
+        raise InvalidArguments(
+            "SortBy 字段必须是 CommentCount、VoteUpCount、EditTime 或 CreateTime"
+        )
+    if not isinstance(order, str) or order not in _ZHIHU_SORT_ORDERS:
+        raise InvalidArguments("SortBy 方向必须是 asc、desc 或 none")
+    for value, label in ((min_value, "SortBy 下界"), (max_value, "SortBy 上界")):
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise InvalidArguments(f"{label} 必须是非负整数")
+    if (
+        min_value is not None
+        and max_value is not None
+        and min_value > max_value
+    ):
+        raise InvalidArguments("SortBy 下界不能大于上界")
+    if min_value is None and max_value is None:
+        range_part = ""
+    else:
+        lower = "" if min_value is None else str(min_value)
+        upper = "" if max_value is None else str(max_value)
+        range_part = f":({lower},{upper})"
+    return f"{field}:{order}{range_part}"
+
 
 # 各接口的参数上下界
 ZHIHU_SEARCH_MAX = 10
@@ -452,18 +497,28 @@ class ZhihuRestClient:
     # ------------------------------------------------------------------
 
     async def zhihu_search(
-        self, query: str, count: int = 10
+        self,
+        query: str,
+        count: int = 10,
+        sort_by: str | None = None,
     ) -> ApiResult:
-        """知乎站内搜索。count 超上限取 10，非正数回退默认值 10。"""
+        """知乎站内搜索。count 超上限取 10，非正数回退默认值 10。
+
+        ``sort_by`` 是 :func:`compile_sort_by` 组装好的 ``SortBy`` 值；
+        为 ``None`` 或空串时不传该参数。
+        """
         self._validate_query(query)
         count = (
             ZHIHU_SEARCH_MAX
             if count <= 0
             else min(ZHIHU_SEARCH_MAX, count)
         )
+        params: dict[str, Any] = {"Query": query, "Count": count}
+        if sort_by:
+            params["SortBy"] = sort_by
         return await self._envelope_get(
             "/api/v1/content/zhihu_search",
-            {"Query": query, "Count": count},
+            params,
         )
 
     async def global_search(
@@ -1323,6 +1378,9 @@ __all__ = [
     "UserContentType",
     "UserSortField",
     "SortOrder",
+    "ZhihuSortField",
+    "ZhihuSortOrder",
+    "compile_sort_by",
     "KnowledgeScope",
     "KnowledgeRecallScope",
     "ZHIHU_SEARCH_MAX",

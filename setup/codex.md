@@ -23,14 +23,15 @@ Skill 命中中文社区研究、真实体验、口碑、国内热点或中文�
 明确需要常驻集成时运行：
 
 ```bash
-codex mcp add zhihu -- uvx zhihu-search serve --tools compact
+codex mcp add zhihu -- uvx zhihu-search serve
 codex mcp get zhihu
 ```
 
 检查结果应显示服务已启用，命令为 `uvx`，参数包含
-`zhihu-search serve --tools compact`。新建任务后工具才会进入新目录。
+`zhihu-search serve`。新建任务后工具才会进入新目录。
 
-`compact` 是默认档位；知识库选 `knowledge`，用户数据选 `user`，问题发现选
+默认 `search` 档位只有 3 个搜索工具；需要在会话内展开低频工具选
+`compact`，知识库选 `knowledge`，用户数据选 `user`，问题发现选
 `questions`，创作能力选 `creator`，PDF/PPT 选 `office`，全部 25 个 MCP
 工具选 `full`。确认后发布到知乎用 `sync`，它不会进入 `compact`，`other`
 也不会展开它。详细语义见

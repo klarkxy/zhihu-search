@@ -188,6 +188,58 @@ async def test_core_tool_metadata_and_schemas_are_stable() -> None:
                 "type": "string",
                 "description": "全网搜索索引范围（all / realtime / static）。",
             },
+            "sort_field": {
+                "anyOf": [
+                    {
+                        "enum": [
+                            "CommentCount",
+                            "VoteUpCount",
+                            "EditTime",
+                            "CreateTime",
+                        ],
+                        "type": "string",
+                    },
+                    {"type": "null"},
+                ],
+                "default": None,
+                "description": (
+                    "知乎站内搜索排序字段：CommentCount 评论数、VoteUpCount 赞同数、"
+                    "EditTime 发布时间、CreateTime 创建时间。仅 scope='zhihu' 生效。"
+                ),
+            },
+            "sort_order": {
+                "anyOf": [
+                    {"enum": ["asc", "desc", "none"], "type": "string"},
+                    {"type": "null"},
+                ],
+                "default": None,
+                "description": (
+                    "排序方向：asc 升序、desc 降序（默认）、none 只过滤并保留原排序。"
+                    "必须配合 sort_field 使用。"
+                ),
+            },
+            "sort_min": {
+                "anyOf": [
+                    {"minimum": 0, "type": "integer"},
+                    {"type": "null"},
+                ],
+                "default": None,
+                "description": (
+                    "排序字段的过滤下界（含）；时间字段用秒级 Unix 时间戳。"
+                    "必须配合 sort_field 使用。"
+                ),
+            },
+            "sort_max": {
+                "anyOf": [
+                    {"minimum": 0, "type": "integer"},
+                    {"type": "null"},
+                ],
+                "default": None,
+                "description": (
+                    "排序字段的过滤上界（含）；时间字段用秒级 Unix 时间戳。"
+                    "必须配合 sort_field 使用。"
+                ),
+            },
         },
         "required": ["query"],
         "type": "object",
@@ -227,16 +279,49 @@ async def test_core_tool_metadata_and_schemas_are_stable() -> None:
 
 def test_mcp_tool_profiles_and_custom_allowlist(monkeypatch) -> None:
     monkeypatch.delenv("ZHIHU_MCP_TOOLS", raising=False)
-    assert server.resolve_mcp_tool_names() == server.CORE_MCP_TOOL_NAMES
+    assert server.resolve_mcp_tool_names() == server.SEARCH_MCP_TOOL_NAMES
 
     monkeypatch.setenv("ZHIHU_MCP_TOOLS", "search,other")
-    assert server.resolve_mcp_tool_names() == frozenset({"search", "other"})
+    # ``search`` 解析为档位（搜索三件套），与 other 取并集。
+    assert server.resolve_mcp_tool_names() == frozenset(
+        {"search", "ask", "trending", "other"}
+    )
     # An explicit CLI value wins over the environment selection.
     assert server.resolve_mcp_tool_names("compact") == server.CORE_MCP_TOOL_NAMES
     assert server.resolve_mcp_tool_names("full") == server.ALL_MCP_TOOL_NAMES
     assert server.resolve_mcp_tool_names("ask,trending") == frozenset(
         {"ask", "trending"}
     )
+
+
+def test_default_search_profile_has_three_tools_and_no_other() -> None:
+    names = server.resolve_mcp_tool_names("search")
+    assert names == frozenset({"search", "ask", "trending"})
+    assert "other" not in names
+    assert server.resolve_mcp_tool_names("research") == frozenset(
+        {"search", "ask", "trending", "research", "research_render"}
+    )
+    assert "other" not in server.resolve_mcp_tool_names("research")
+
+
+def test_search_and_research_names_expand_as_profiles() -> None:
+    """``search`` 与 ``research`` 同时是档位名和工具名，解析时一律按档位处理。"""
+    assert server.resolve_mcp_tool_names("search,pdf_status") == frozenset(
+        {"search", "ask", "trending", "pdf_status"}
+    )
+    assert server.resolve_mcp_tool_names("research,quota") == frozenset(
+        {"search", "ask", "trending", "research", "research_render", "quota"}
+    )
+
+
+def test_unknown_selection_lists_profile_names_only_as_profiles() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        server.resolve_mcp_tool_names("typo")
+    profiles, tools = str(excinfo.value).split("可用工具：")
+    assert "search" in profiles and "research" in profiles
+    listed_tools = set(tools.split(", "))
+    assert "ask" in listed_tools
+    assert not listed_tools & {"search", "research"}
 
 
 def test_capability_profiles_add_one_group_to_the_core_set() -> None:
@@ -287,9 +372,15 @@ def test_capability_groups_partition_the_optional_tools() -> None:
     assert sum(len(group) for group in groups) == len(server.OPTIONAL_MCP_TOOL_NAMES)
 
 
-def test_profile_names_never_shadow_a_tool_name() -> None:
-    # Profile lookup wins while parsing, so a collision would hide that tool.
-    assert not set(server.MCP_TOOL_PROFILES) & server.ALL_MCP_TOOL_NAMES
+def test_profile_name_collisions_are_limited_to_self_including_profiles() -> None:
+    # Profile lookup wins while parsing. ``search`` and ``research`` are both
+    # profile names and tool names; each profile contains its eponymous tool,
+    # so parsing them as profiles never hides a tool. Any other collision
+    # would shadow a tool and is not allowed.
+    collisions = set(server.MCP_TOOL_PROFILES) & server.ALL_MCP_TOOL_NAMES
+    assert collisions == {"search", "research"}
+    for name in collisions:
+        assert name in server.MCP_TOOL_PROFILES[name]
 
 
 @pytest.mark.parametrize("selection", ["", "search,unknown"])
@@ -316,6 +407,90 @@ async def test_compact_profile_hides_optional_tools() -> None:
 
     with pytest.raises(NotFoundError):
         await server.mcp.call_tool("user_contents", {})
+
+
+@pytest.mark.asyncio
+async def test_search_profile_shows_only_three_tools_without_other() -> None:
+    """默认 search 档位只展示三个搜索工具，other 不在列表中。"""
+    server.configure_mcp_tools("search")
+    tools = await server.mcp.list_tools()
+    assert {tool.name for tool in tools} == {"search", "ask", "trending"}
+
+    with pytest.raises(NotFoundError):
+        await server.mcp.call_tool("other", {})
+
+
+@pytest.mark.asyncio
+async def test_research_profile_adds_research_tools_without_other() -> None:
+    server.configure_mcp_tools("research")
+    tools = await server.mcp.list_tools()
+    assert {tool.name for tool in tools} == {
+        "search",
+        "ask",
+        "trending",
+        "research",
+        "research_render",
+    }
+
+
+@pytest.mark.asyncio
+async def test_search_web_scope_rejects_sort_field() -> None:
+    """scope='web' 传 sort_field 必须报错，不能静默忽略。"""
+    with patch.object(server, "_get_client", return_value=object()):
+        result = await server.search(
+            query="测试排序",
+            scope="web",
+            sort_field="VoteUpCount",
+        )
+
+    assert result.is_error is True
+    assert "scope='zhihu'" in result.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_search_web_scope_rejects_sort_order_alone() -> None:
+    """scope='web' 只传 sort_order 也必须报错，不能静默忽略。"""
+    with patch.object(server, "_get_client", return_value=object()):
+        result = await server.search(
+            query="测试排序", scope="web", sort_order="asc"
+        )
+
+    assert result.is_error is True
+    assert "scope='zhihu'" in result.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_search_sort_bounds_require_sort_field() -> None:
+    """传了 sort_min/sort_max 却没传 sort_field 必须报错。"""
+    with patch.object(server, "_get_client", return_value=object()):
+        result = await server.search(query="测试排序", sort_min=10)
+
+    assert result.is_error is True
+    assert "sort_field" in result.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_search_passes_sort_arguments_to_commands() -> None:
+    run_search = AsyncMock(
+        return_value=CommandResult(success=True, data={"Items": []})
+    )
+    with (
+        patch.object(server, "_get_client", return_value=object()),
+        patch("zhihu_search.server.commands.run_search", new=run_search),
+    ):
+        result = await server.search(
+            query="测试排序",
+            sort_field="EditTime",
+            sort_order="none",
+            sort_min=1700000000,
+        )
+
+    assert result.is_error is False
+    kwargs = run_search.await_args.kwargs
+    assert kwargs["sort_field"] == "EditTime"
+    assert kwargs["sort_order"] == "none"
+    assert kwargs["sort_min"] == 1700000000
+    assert kwargs["sort_max"] is None
 
 
 @pytest.mark.asyncio
@@ -361,7 +536,8 @@ async def test_other_visibility_isolated_between_sessions() -> None:
 
 @pytest.mark.asyncio
 async def test_custom_allowlist_cannot_be_broadened_by_other() -> None:
-    server.configure_mcp_tools("search,other")
+    # 纯工具名（不含档位名）是严格 allowlist，other 不能展开列表外工具。
+    server.configure_mcp_tools("ask,other")
 
     async with Client(server.mcp) as client:
         await client.call_tool("other", {"action": "enable"})
@@ -369,8 +545,29 @@ async def test_custom_allowlist_cannot_be_broadened_by_other() -> None:
         await client.call_tool("other", {"action": "disable"})
         after_disable = {tool.name for tool in await client.list_tools()}
 
-    assert after_enable == {"search", "other"}
-    assert after_disable == {"search", "other"}
+    assert after_enable == {"ask", "other"}
+    assert after_disable == {"ask", "other"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "selection,startup",
+    [
+        ("search,other,pdf_status", {"search", "ask", "trending", "other", "pdf_status"}),
+        (
+            "research,other",
+            {"search", "ask", "trending", "research", "research_render", "other"},
+        ),
+    ],
+)
+async def test_profiles_without_other_keep_explicit_other_strict(selection, startup) -> None:
+    """search/research 档位不含 other；显式加上的 other 不能越过启动集合。"""
+    server.configure_mcp_tools(selection)
+
+    async with Client(server.mcp) as client:
+        assert {tool.name for tool in await client.list_tools()} == startup
+        await client.call_tool("other", {"action": "enable"})
+        assert {tool.name for tool in await client.list_tools()} == startup
 
 
 @pytest.mark.asyncio
@@ -403,14 +600,15 @@ async def test_mixing_a_profile_with_a_tool_name_keeps_profile_semantics() -> No
 
 @pytest.mark.asyncio
 async def test_other_only_toggles_optional_tools_in_custom_allowlist() -> None:
-    allowed = {"search", "other", "pdf_status"}
+    # 纯工具名严格 allowlist：other 只能在已允许的名称内展开或收起。
+    allowed = {"ask", "other", "pdf_status"}
     server.configure_mcp_tools(",".join(sorted(allowed)))
 
     async with Client(server.mcp) as client:
         assert {tool.name for tool in await client.list_tools()} == allowed
         await client.call_tool("other", {"action": "disable"})
         assert {tool.name for tool in await client.list_tools()} == {
-            "search",
+            "ask",
             "other",
         }
         await client.call_tool("other", {"action": "enable"})

@@ -26,6 +26,7 @@ from zhihu_search.upstream.http_client import (
     ZHIHU_SEARCH_MAX,
     BASE_URL,
     ZhihuRestClient,
+    compile_sort_by,
 )
 
 
@@ -118,6 +119,67 @@ async def test_zhihu_search_invalid_query() -> None:
             await c.zhihu_search(query="x")
         with pytest.raises(InvalidArguments):
             await c.zhihu_search(query="x" * 200)
+
+
+@pytest.mark.asyncio
+async def test_zhihu_search_sends_sort_by() -> None:
+    """有 sort_by 时请求带 SortBy；不传或传空串时不带该参数，且两者命中同一缓存。"""
+    with respx.mock(assert_all_called=True) as router:
+        route = router.get(f"{BASE_URL}/api/v1/content/zhihu_search").mock(
+            return_value=httpx.Response(200, json=_envelope(data={"Items": []}))
+        )
+        async with ZhihuRestClient(SECRET) as c:
+            await c.zhihu_search(
+                query="RAG", count=5, sort_by="VoteUpCount:desc"
+            )
+            await c.zhihu_search(query="RAG", count=5)
+            await c.zhihu_search(query="RAG", count=5, sort_by="")
+
+    sorted_request, plain_request = (call.request for call in route.calls)
+    assert sorted_request.url.params["SortBy"] == "VoteUpCount:desc"
+    assert "SortBy" not in plain_request.url.params
+
+
+class TestCompileSortBy:
+    @pytest.mark.parametrize(
+        "field,order,min_value,max_value,expected",
+        [
+            ("VoteUpCount", "desc", None, None, "VoteUpCount:desc"),
+            ("VoteUpCount", "asc", None, None, "VoteUpCount:asc"),
+            ("CommentCount", "none", 10, None, "CommentCount:none:(10,)"),
+            ("VoteUpCount", "asc", 10, 100, "VoteUpCount:asc:(10,100)"),
+            ("EditTime", "none", 1697408000, None, "EditTime:none:(1697408000,)"),
+            ("CreateTime", "desc", None, 100, "CreateTime:desc:(,100)"),
+            ("EditTime", "desc", 0, 0, "EditTime:desc:(0,0)"),
+        ],
+    )
+    def test_valid_inputs(self, field, order, min_value, max_value, expected):
+        assert compile_sort_by(field, order, min_value, max_value) == expected
+
+    def test_default_order_is_desc(self):
+        assert compile_sort_by("EditTime") == "EditTime:desc"
+
+    @pytest.mark.parametrize(
+        "field,order,min_value,max_value",
+        [
+            ("votupcount", "desc", None, None),  # 字段区分大小写
+            ("PublishTime", "desc", None, None),
+            ("", "desc", None, None),
+            (None, "desc", None, None),
+            ("VoteUpCount", "DESC", None, None),  # 方向只接受小写枚举
+            ("VoteUpCount", "up", None, None),
+            ("VoteUpCount", "", None, None),
+            ("VoteUpCount", "desc", -1, None),
+            ("VoteUpCount", "desc", None, -5),
+            ("VoteUpCount", "desc", 1.5, None),
+            ("VoteUpCount", "desc", True, None),
+            ("VoteUpCount", "desc", "10", None),
+            ("VoteUpCount", "desc", 100, 10),  # min > max
+        ],
+    )
+    def test_invalid_inputs_raise(self, field, order, min_value, max_value):
+        with pytest.raises(InvalidArguments):
+            compile_sort_by(field, order, min_value, max_value)
 
 
 # ----------------------------------------------------------------------

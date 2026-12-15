@@ -9,6 +9,7 @@ installed version's exact arguments.
 
 ```bash
 uvx zhihu-search search "RAG 评测 方法" --scope zhihu --count 10
+uvx zhihu-search search "RAG 评测 方法" --scope zhihu --sort-field VoteUpCount --sort-min 10
 uvx zhihu-search search "RAG evaluation benchmark" --scope web --count 20 --search-db realtime
 uvx zhihu-search search "向量数据库 选型" --scope web --count 10 --filter 'host!="example.com"'
 uvx zhihu-search ask "如何评估 RAG 系统的召回质量？" --model thinking
@@ -17,6 +18,13 @@ uvx zhihu-search trending --limit 30
 
 - `search`: query 2–100 characters. `--scope zhihu` (default) searches Zhihu, `--count` ≤10;
   `--scope web` searches the web, `--count` ≤20. No pagination.
+- `--sort-field CommentCount|VoteUpCount|EditTime|CreateTime` (case-sensitive) sorts or
+  filters Zhihu-scope results: `--sort-order asc|desc|none` (default `desc`; `none` only
+  filters and keeps the original ranking), `--sort-min` / `--sort-max` are inclusive
+  non-negative integer bounds, either end may be omitted, and time fields take unix
+  seconds. `--sort-order`/`--sort-min`/`--sort-max` require `--sort-field`. Any sort
+  argument is rejected for `--scope web`. `EditTime` is publication or update time, not an event time, and
+  ranking is not a date.
 - `--filter` and `--search-db all|realtime|static` apply to web scope only. Official filter
   syntax has no spaces around operators, quotes host values, and leaves timestamps bare:
   `host=="example.com"`, `host!="example.com"`, `publish_time>=1778494631`, uppercase `AND` /
@@ -181,8 +189,9 @@ uvx zhihu-search research-render evidence.json synthesis.json --out ./research-o
 
 - `research` returns `zhihu-search.evidence.v1`. `finished_research` is false, and `html` is null.
 - Default sources: deep = Zhihu + web, observe = Zhihu, recent = Zhihu + web.
-- Recent web calls use `SearchDB=realtime` and `publish_time>=<unix>`. Zhihu search has no date
-  parameter. `EditTime` is publication or update, not an event time. Ranking is not a date.
+- Recent web calls use `SearchDB=realtime` and `publish_time>=<unix>`. Recent Zhihu calls send
+  `SortBy=EditTime:none:(<window start>,)` with the same window start. `EditTime` is publication
+  or update, not an event time. Ranking is not a date.
 - `--host` adds a web host filter and rejects `zhihu.com`. `--max-calls` defaults to 6 and
   cannot exceed 12. It does not change the daily cap or the paid switch. There is no retry.
 - Knowledge search runs only when a knowledge-base id or recall scope is supplied.

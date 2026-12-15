@@ -47,6 +47,77 @@ def test_parser_accepts_mcp_tool_profile() -> None:
     assert args.tools == "search,other"
 
 
+def test_parser_accepts_search_sort_arguments() -> None:
+    args = cli._build_parser().parse_args(
+        [
+            "search",
+            "RAG 评测",
+            "--sort-field",
+            "VoteUpCount",
+            "--sort-order",
+            "none",
+            "--sort-min",
+            "10",
+            "--sort-max",
+            "100",
+        ]
+    )
+    assert args.command == "search"
+    assert args.sort_field == "VoteUpCount"
+    assert args.sort_order == "none"
+    assert args.sort_min == 10
+    assert args.sort_max == 100
+
+
+def test_search_sort_order_defaults_to_unset() -> None:
+    args = cli._build_parser().parse_args(["search", "RAG 评测"])
+    assert args.sort_order is None
+
+
+def test_search_web_scope_with_sort_order_fails_without_request(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`--scope web --sort-order asc` 报错退出，不发全网搜索。"""
+    client = AsyncMock()
+    with patch.object(cli.commands, "_make_client", return_value=(client, False)):
+        exit_code = cli.main(
+            ["search", "RAG 评测", "--scope", "web", "--sort-order", "asc"]
+        )
+
+    assert exit_code != 0
+    assert "scope='zhihu'" in capsys.readouterr().err
+    client.global_search.assert_not_awaited()
+
+
+def test_search_sort_arguments_reach_run_search() -> None:
+    """CLI 把排序参数交给 commands.run_search 组装。"""
+    captured = {}
+
+    async def fake_run_search(**kwargs):
+        captured.update(kwargs)
+        return CommandResult(success=True, data={"Items": []})
+
+    with patch.object(cli.commands, "run_search", new=fake_run_search):
+        exit_code = cli.main(
+            [
+                "search",
+                "RAG 评测",
+                "--sort-field",
+                "EditTime",
+                "--sort-order",
+                "none",
+                "--sort-min",
+                "1697408000",
+            ]
+        )
+
+    assert exit_code == 0
+    assert captured["sort_field"] == "EditTime"
+    assert captured["sort_order"] == "none"
+    assert captured["sort_min"] == 1697408000
+    assert captured["sort_max"] is None
+
+
 def test_parser_accepts_official_quota_filter() -> None:
     args = cli._build_parser().parse_args(
         [

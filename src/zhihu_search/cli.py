@@ -152,9 +152,9 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="PROFILE_OR_LIST",
         default=None,
         help=(
-            "工具开关：档位 compact（默认）、knowledge、user、questions、"
-            "creator、office、full、sync，或逗号分隔的档位与工具名混写"
-            "（如 knowledge,user）；也可设置 ZHIHU_MCP_TOOLS。"
+            "工具开关：档位 search（默认）、research、compact、knowledge、"
+            "user、questions、creator、office、full、sync，或逗号分隔的档位"
+            "与工具名混写（如 knowledge,user）；也可设置 ZHIHU_MCP_TOOLS。"
         ),
     )
 
@@ -234,6 +234,30 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=["all", "realtime", "static"],
         default="all",
         help="全网搜索索引范围，仅 scope=web 时生效。",
+    )
+    sp.add_argument(
+        "--sort-field",
+        choices=["CommentCount", "VoteUpCount", "EditTime", "CreateTime"],
+        default=None,
+        help="知乎站内搜索排序字段（区分大小写），仅 scope=zhihu 时生效。",
+    )
+    sp.add_argument(
+        "--sort-order",
+        choices=["asc", "desc", "none"],
+        default=None,
+        help="排序方向，默认 desc；none 表示只按范围过滤、保留原排序。须配合 --sort-field。",
+    )
+    sp.add_argument(
+        "--sort-min",
+        type=int,
+        default=None,
+        help="排序字段过滤下界（含），非负整数；时间字段用秒级 Unix 时间戳。须配合 --sort-field。",
+    )
+    sp.add_argument(
+        "--sort-max",
+        type=int,
+        default=None,
+        help="排序字段过滤上界（含），非负整数；时间字段用秒级 Unix 时间戳。须配合 --sort-field。",
     )
     sp.add_argument(
         "--format", choices=["markdown", "json"], default="markdown",
@@ -835,6 +859,10 @@ async def _run_search(args: argparse.Namespace) -> int:
         count=args.count,
         filter=args.filter,
         search_db=args.search_db,
+        sort_field=args.sort_field,
+        sort_order=args.sort_order,
+        sort_min=args.sort_min,
+        sort_max=args.sort_max,
     )
     if args.format == "json":
         return _print_json(result, "search")
